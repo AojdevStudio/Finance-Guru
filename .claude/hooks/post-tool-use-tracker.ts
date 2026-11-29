@@ -26,7 +26,7 @@ const TOP_LEVEL_REPOS: ReadonlySet<string> = new Set([
 const NESTED_REPO_PARENTS: ReadonlySet<string> = new Set(['packages', 'examples']);
 
 function detectRepo(filePath: string, projectRoot: string): string {
-  const relativePath = filePath.replace(projectRoot + '/', '');
+  const relativePath = filePath.replace(`${projectRoot}/`, '');
   const [firstDir, secondDir] = relativePath.split('/');
 
   if (TOP_LEVEL_REPOS.has(firstDir)) {
@@ -43,7 +43,7 @@ function getBuildCommand(repo: string, projectRoot: string): string {
   const packageJsonPath = join(repoPath, 'package.json');
 
   if (existsSync(packageJsonPath)) {
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'));
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
     if (packageJson.scripts && packageJson.scripts.build) {
       if (existsSync(join(repoPath, 'pnpm-lock.yaml'))) {
         return `cd ${repoPath} && pnpm build`;
@@ -55,11 +55,12 @@ function getBuildCommand(repo: string, projectRoot: string): string {
     }
   }
 
-  if (repo === 'database' || repo.includes('prisma')) {
-    if (existsSync(join(repoPath, 'schema.prisma')) ||
-        existsSync(join(repoPath, 'prisma', 'schema.prisma'))) {
-      return `cd ${repoPath} && npx prisma generate`;
-    }
+  if (
+    (repo === 'database' || repo.includes('prisma')) &&
+    (existsSync(join(repoPath, 'schema.prisma')) ||
+      existsSync(join(repoPath, 'prisma', 'schema.prisma')))
+  ) {
+    return `cd ${repoPath} && npx prisma generate`;
   }
 
   return '';
@@ -72,9 +73,8 @@ function getTscCommand(repo: string, projectRoot: string): string {
   if (existsSync(tsconfigPath)) {
     if (existsSync(join(repoPath, 'tsconfig.app.json'))) {
       return `cd ${repoPath} && npx tsc --project tsconfig.app.json --noEmit`;
-    } else {
-      return `cd ${repoPath} && npx tsc --noEmit`;
     }
+    return `cd ${repoPath} && npx tsc --noEmit`;
   }
 
   return '';
@@ -82,7 +82,7 @@ function getTscCommand(repo: string, projectRoot: string): string {
 
 function main() {
   let inputData = '';
-  process.stdin.setEncoding('utf-8');
+  process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => {
     inputData += chunk;
   });
@@ -104,7 +104,7 @@ function processHook(inputData: string) {
       process.exit(0);
     }
 
-    if (filePath.match(/\.(md|markdown)$/)) {
+    if (/\.(md|markdown)$/u.test(filePath)) {
       process.exit(0);
     }
 
@@ -123,7 +123,7 @@ function processHook(inputData: string) {
 
     const affectedReposPath = join(cacheDir, 'affected-repos.txt');
     const existingRepos = existsSync(affectedReposPath)
-      ? readFileSync(affectedReposPath, 'utf-8').split('\n').filter(r => r.length > 0)
+      ? readFileSync(affectedReposPath, 'utf8').split('\n').filter(r => r.length > 0)
       : [];
 
     if (!existingRepos.includes(repo)) {
@@ -143,18 +143,18 @@ function processHook(inputData: string) {
     }
 
     if (existsSync(commandsTmpPath)) {
-      const commands = readFileSync(commandsTmpPath, 'utf-8')
+      const commands = readFileSync(commandsTmpPath, 'utf8')
         .split('\n')
         .filter(cmd => cmd.length > 0);
 
-      const uniqueCommands = [...new Set(commands)].sort().join('\n') + '\n';
+      const uniqueCommands = `${[...new Set(commands)].toSorted().join('\n')}\n`;
       writeFileSync(join(cacheDir, 'commands.txt'), uniqueCommands);
     }
 
     process.exit(0);
 
-  } catch (err) {
-    console.error(`post-tool-use-tracker: ${err instanceof Error ? err.message : String(err)}`);
+  } catch (error) {
+    console.error(`post-tool-use-tracker: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(0);
   }
 }

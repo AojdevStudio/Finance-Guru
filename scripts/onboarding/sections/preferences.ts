@@ -1,7 +1,6 @@
 import { createPrompt, promptWithValidation } from '../modules/prompt';
 import { validateEnum } from '../modules/input-validator';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 
 export interface PreferencesData {
   risk_tolerance: string;
@@ -88,7 +87,7 @@ export async function runPreferencesSection(state: OnboardingState): Promise<Onb
       true
     );
 
-    const validFocusAreas = [
+    const validFocusAreas = new Set([
       'dividend_portfolio_construction',
       'living_off_brokerage_income',
       'two_layer_portfolio_strategy',
@@ -96,18 +95,17 @@ export async function runPreferencesSection(state: OnboardingState): Promise<Onb
       'tax_efficiency',
       'options_trading',
       'real_estate_investing'
-    ];
+    ]);
 
     const focusAreas: string[] = focusAreasInput && focusAreasInput.length > 0
       ? focusAreasInput.split(',')
           .map(area => area.trim())
           .filter(area => {
-            if (validFocusAreas.includes(area)) {
+            if (validFocusAreas.has(area)) {
               return true;
-            } else {
-              console.log(`⚠️  Skipping invalid focus area: "${area}"`);
-              return false;
             }
+            console.log(`⚠️  Skipping invalid focus area: "${area}"`);
+            return false;
           })
       : [];
 

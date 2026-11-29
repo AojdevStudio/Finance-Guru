@@ -31,13 +31,13 @@ export interface ParsedPortfolioData {
 }
 
 export interface BrokerCSVParser {
-  parsePositionsCSV(csvPath: string): Promise<Position[]>;
+  parsePositionsCSV: (csvPath: string) => Promise<Position[]>;
 
-  parseBalancesCSV(csvPath: string): Promise<AccountBalances>;
+  parseBalancesCSV: (csvPath: string) => Promise<AccountBalances>;
 
-  validateCSVFormat(csvPath: string): Promise<boolean>;
+  validateCSVFormat: (csvPath: string) => Promise<boolean>;
 
-  getExpectedFilePatterns(): {
+  getExpectedFilePatterns: () => {
     positions: string[];
     balances: string[];
   };

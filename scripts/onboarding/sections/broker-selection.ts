@@ -1,11 +1,9 @@
 import { createPrompt, type Prompt } from '../modules/prompt';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 import {
   type BrokerType,
   getAllBrokers,
-  getBrokerInfo,
-  getBrokerDisplayName
+  getBrokerInfo
 } from '../modules/broker-types';
 import { isBrokerSupported } from '../modules/broker-registry';
 
@@ -32,7 +30,7 @@ function displayBrokerMenu() {
   });
 }
 
-async function promptBrokerSelection(rl: Prompt): Promise<BrokerType> {
+function promptBrokerSelection(rl: Prompt): Promise<BrokerType> {
   const brokers = getAllBrokers();
 
   return new Promise((resolve) => {
@@ -91,7 +89,7 @@ function displayExportInstructions(brokerType: BrokerType) {
   console.log('');
 }
 
-async function confirmSelection(
+function confirmSelection(
   rl: Prompt,
   brokerType: BrokerType
 ): Promise<boolean> {
@@ -123,6 +121,7 @@ export async function runBrokerSelectionSection(state: OnboardingState): Promise
     let selectedBroker: BrokerType | null = null;
     let confirmed = false;
 
+    // oxlint-disable no-await-in-loop -- the owner answers one prompt at a time until they confirm.
     while (!confirmed) {
       displayBrokerMenu();
       selectedBroker = await promptBrokerSelection(rl);
@@ -134,6 +133,7 @@ export async function runBrokerSelectionSection(state: OnboardingState): Promise
         console.log('Let\'s try again...');
       }
     }
+    // oxlint-enable no-await-in-loop
 
     if (!selectedBroker) {
       throw new Error('No broker selected');

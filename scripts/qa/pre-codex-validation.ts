@@ -64,7 +64,7 @@ function checkFileContent(path: string, searchString: string, description: strin
     return;
   }
 
-  const content = readFileSync(fullPath, 'utf-8');
+  const content = readFileSync(fullPath, 'utf8');
   const contains = content.includes(searchString);
   results.push({
     name: description,
@@ -138,7 +138,7 @@ console.log('✅ Validating recent task completions...');
 checkFileContent('README.md', 'skills', 'README mentions skills/commands installation');
 
 if (existsSync(join(projectRoot, 'src/CLAUDE.md'))) {
-  const srcClaude = readFileSync(join(projectRoot, 'src/CLAUDE.md'), 'utf-8');
+  const srcClaude = readFileSync(join(projectRoot, 'src/CLAUDE.md'), 'utf8');
   results.push({
     name: 'src/CLAUDE.md has developer guidance',
     passed: srcClaude.length > 100,

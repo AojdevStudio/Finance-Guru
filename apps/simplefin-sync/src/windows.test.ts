@@ -79,7 +79,7 @@ describe("mergeAccountSets", () => {
     ]);
     expect(merged.accounts).toHaveLength(1);
     expect(merged.accounts[0]?.balance).toBe(toNumericString("20.00"));
-    expect(merged.accounts[0]?.transactions?.map((txn) => txn.id)).toEqual([
+    expect(merged.accounts[0]?.transactions?.map((entry) => entry.id)).toEqual([
       "t1",
       "t2",
     ]);
@@ -140,7 +140,7 @@ describe("fetchAccountHistory", () => {
       },
       { startDate: start + WINDOW_SECONDS, pending: true },
     ]);
-    expect(result.accounts[0]?.transactions?.map((txn) => txn.id)).toEqual([
+    expect(result.accounts[0]?.transactions?.map((entry) => entry.id)).toEqual([
       "head",
       "tail",
     ]);

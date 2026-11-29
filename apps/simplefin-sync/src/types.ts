@@ -12,12 +12,13 @@ declare const numericStringBrand: unique symbol;
 /** A decimal string such as "-12.50", kept as text so no precision is lost. */
 export type NumericString = string & { readonly [numericStringBrand]: true };
 
-const NUMERIC_STRING = /^-?\d+(\.\d+)?$/;
+const NUMERIC_STRING = /^-?\d+(\.\d+)?$/u;
 
 export function toNumericString(value: string): NumericString {
   if (!NUMERIC_STRING.test(value)) {
     throw new Error(`Not a decimal string: ${JSON.stringify(value)}`);
   }
+  // oxlint-disable-next-line no-unsafe-type-assertion -- the brand constructor, after the format check above.
   return value as NumericString;
 }
 

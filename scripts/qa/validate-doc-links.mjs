@@ -5,7 +5,8 @@ import { dirname, relative, resolve } from "node:path";
 
 const root = process.cwd();
 const roots = ["README.md", "RELEASE_NOTES.md", "PRIVACY.md", "docs"];
-const markdownLink = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/g;
+const markdownLink = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/gu;
+// oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
 const ignoredPrefix = /^(?:[a-z][a-z0-9+.-]*:|#|\/)/i;
 
 function markdownFiles(path) {
@@ -19,12 +20,12 @@ function markdownFiles(path) {
 }
 
 const failures = [];
-for (const file of roots.flatMap(markdownFiles)) {
+for (const file of roots.flatMap((dir) => markdownFiles(dir))) {
   const text = readFileSync(file, "utf8");
   for (const match of text.matchAll(markdownLink)) {
-    const target = match[1].replace(/^<|>$/g, "");
+    const target = match[1].replaceAll(/^<|>$/gu, "");
     if (ignoredPrefix.test(target)) continue;
-    const pathname = decodeURIComponent(target.split(/[?#]/, 1)[0]);
+    const pathname = decodeURIComponent(target.split(/[?#]/u, 1)[0]);
     const resolved = resolve(dirname(file), pathname);
     if (!existsSync(resolved)) {
       const line = text.slice(0, match.index).split("\n").length;

@@ -1,12 +1,12 @@
 type EnvKey = "SIMPLEFIN_SETUP_TOKEN" | "SIMPLEFIN_ACCESS_URL";
 
 function replaceSingleAssignment(env: string, key: EnvKey, value: string): string {
-  const assignment = new RegExp(`^${key}=.*$`, "gm");
+  const assignment = new RegExp(`^${key}=.*$`, "gmu");
   const matches = env.match(assignment)?.length ?? 0;
   if (matches !== 1) {
     throw new Error(`.env must define ${key}= exactly once, found ${matches}`);
   }
-  return env.replace(assignment, () => `${key}=${value}`);
+  return env.replaceAll(assignment, () => `${key}=${value}`);
 }
 
 /** Returns the .env text with the spent setup token cleared and the access URL stored. */

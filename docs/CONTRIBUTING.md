@@ -129,6 +129,8 @@ uv run pytest                  # All tests pass
 uv run ruff format .           # Code is formatted
 uv run ruff check .            # No lint errors
 uv run mypy src/               # No type errors
+bun install --frozen-lockfile  # Installs oxlint and the Bun workspaces
+bun run lint                   # No TypeScript or JavaScript lint errors (oxlint)
 ```
 
 Additionally:

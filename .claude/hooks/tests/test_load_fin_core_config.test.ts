@@ -14,7 +14,7 @@ const REPO_ROOT = join(import.meta.dir, "../../..");
 function runEnginePython(args: string[]): string {
   const result = spawnSync("uv", ["run", "--quiet", "python", ...args], {
     cwd: REPO_ROOT,
-    encoding: "utf-8",
+    encoding: "utf8",
   });
   if (result.status !== 0) {
     throw new Error(`uv run python ${args.join(" ")} failed: ${result.stderr}`);
@@ -99,7 +99,7 @@ describe("load-fin-core-config hook with Bun", () => {
   });
 
   it("should parse session input correctly", async () => {
-    const sessionId = "test-session-" + Date.now();
+    const sessionId = `test-session-${Date.now()}`;
     const result = await runHook({
       session_id: sessionId,
       event: "session_start"
@@ -137,7 +137,7 @@ describe("load-fin-core-config hook with Bun", () => {
   });
 
   it("should include session ID in output", async () => {
-    const testSessionId = "test-" + Math.random().toString(36).slice(2, 9);
+    const testSessionId = `test-${Math.random().toString(36).slice(2, 9)}`;
     const result = await runHook({
       session_id: testSessionId,
       event: "session_start"
@@ -213,7 +213,7 @@ describe("load-fin-core-config hook with Bun", () => {
 
   it("should point at the ledger instead of broker CSV downloads", async () => {
     const result = await runHook({ session_id: "test-no-ledger", event: "session_start" });
-    const ledgerSection = result.stdout.split("PORTFOLIO LEDGER")[1];
+    const [, ledgerSection] = result.stdout.split("PORTFOLIO LEDGER");
 
     expect(ledgerSection).toContain(`Ledger not found at ${join(TEST_INSTANCE_ROOT, "family_office.db")}`);
     expect(ledgerSection).toContain("instance-onboarding");
@@ -466,6 +466,7 @@ describe("load-fin-core-config contract with src/", () => {
     );
 
     for (const [index, value] of configured.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each case reads the hook's output for one DATABASE_URL in turn.
       const result = await runHook(
         { session_id: "test-contract-ledger", event: "session_start" },
         false,

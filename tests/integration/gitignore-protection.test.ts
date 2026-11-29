@@ -182,13 +182,13 @@ assets:
     const result = spawnSync(["git", "ls-files"], { cwd: TEST_DIR });
     const trackedFiles = result.stdout?.toString() || "";
 
-    expect(trackedFiles).not.toMatch(/\.(csv|env)$/);
-    expect(trackedFiles).not.toMatch(/notebooks\//);
-    expect(trackedFiles).not.toMatch(/fin-guru-private\//);
-    expect(trackedFiles).not.toMatch(/research\//);
-    expect(trackedFiles).not.toMatch(/private\//);
-    expect(trackedFiles).not.toMatch(/sensitive\//);
-    expect(trackedFiles).not.toMatch(/credentials\//);
+    expect(trackedFiles).not.toMatch(/\.(csv|env)$/u);
+    expect(trackedFiles).not.toMatch(/notebooks\//u);
+    expect(trackedFiles).not.toMatch(/fin-guru-private\//u);
+    expect(trackedFiles).not.toMatch(/research\//u);
+    expect(trackedFiles).not.toMatch(/private\//u);
+    expect(trackedFiles).not.toMatch(/sensitive\//u);
+    expect(trackedFiles).not.toMatch(/credentials\//u);
   });
 
   test("all sensitive file types are protected", () => {

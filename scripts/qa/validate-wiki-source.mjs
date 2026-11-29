@@ -3,7 +3,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
-const wikiDirectory = process.argv[2];
+const wikiDirectory = process.argv.at(2);
 
 if (!wikiDirectory) {
   console.error("Usage: bun run scripts/qa/validate-wiki-source.mjs <wiki-directory>");
@@ -11,9 +11,8 @@ if (!wikiDirectory) {
 }
 
 const wikiRoot = resolve(wikiDirectory);
-const files = (await readdir(wikiRoot))
-  .filter((file) => file.endsWith(".md"))
-  .sort();
+const entries = await readdir(wikiRoot);
+const files = entries.filter((file) => file.endsWith(".md")).toSorted();
 const contents = new Map(
   await Promise.all(
     files.map(async (file) => [file, await readFile(resolve(wikiRoot, file), "utf8")]),
@@ -25,8 +24,8 @@ const pageNames = new Set(pageFiles.map((file) => file.slice(0, -3)));
 const navigationFiles = ["_Sidebar.md", "_Footer.md"];
 const wikiLinkTargets = (content) =>
   new Set(
-    [...content.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)].map(([, target]) =>
-      target.trim().replace(/ /g, "-"),
+    [...content.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/gu)].map(([, target]) =>
+      target.trim().replaceAll(' ', "-"),
     ),
   );
 const proseWithoutFences = (content, file) => {
@@ -35,7 +34,7 @@ const proseWithoutFences = (content, file) => {
 
   for (const line of content.split("\n")) {
     if (!fence) {
-      const opening = line.match(/^\s*(`{3,}|~{3,})/);
+      const opening = line.match(/^\s*(`{3,}|~{3,})/u);
       if (opening) {
         fence = { character: opening[1][0], length: opening[1].length };
       } else {
@@ -44,7 +43,7 @@ const proseWithoutFences = (content, file) => {
       continue;
     }
 
-    const closing = new RegExp(`^\\s*${fence.character}{${fence.length},}\\s*$`);
+    const closing = new RegExp(`^\\s*${fence.character}{${fence.length},}\\s*$`, "u");
     if (closing.test(line)) fence = undefined;
   }
 
@@ -52,8 +51,9 @@ const proseWithoutFences = (content, file) => {
   return prose.join("\n");
 };
 const isCredentialPlaceholder = (value) =>
+  // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
   /^(?:your[-_]|example[-_]|placeholder[-_]|replace[-_]|redacted[-_]|<|\$\{|\{\{)/i.test(
-    value.replace(/^["']|["'.,;:]+$/g, ""),
+    value.replaceAll(/^["']|["'.,;:]+$/gu, ""),
   );
 
 for (const navigationFile of navigationFiles) {
@@ -63,20 +63,21 @@ for (const navigationFile of navigationFiles) {
 }
 
 for (const [file, content] of contents) {
-  const prose = proseWithoutFences(content, file).replace(/`[^`]+`/g, "");
-  const h1Count = [...prose.matchAll(/^# (?!#)/gm)].length;
+  const prose = proseWithoutFences(content, file).replaceAll(/`[^`]+`/gu, "");
+  const h1Count = [...prose.matchAll(/^# (?!#)/gmu)].length;
   if (!file.startsWith("_") && h1Count !== 1) {
     errors.push(`${file}: expected exactly one H1, found ${h1Count}`);
   }
 
-  const inlineLinks = prose.matchAll(/(?<!!)\[[^\]]+\]\(([^)]*)\)/g);
+  const inlineLinks = prose.matchAll(/(?<!!)\[[^\]]+\]\(([^)]*)\)/gu);
   for (const link of inlineLinks) {
-    const destination = link[1].trim().split(/\s+/, 1)[0];
+    const [destination] = link[1].trim().split(/\s+/u, 1);
     if (!destination) {
       errors.push(`${file}: malformed inline Markdown link`);
       continue;
     }
 
+    // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
     if (/^(?:https?:\/\/|mailto:|#)/i.test(destination)) continue;
 
     const target = relative(wikiRoot, resolve(wikiRoot, destination.split("#", 1)[0]));
@@ -85,17 +86,19 @@ for (const [file, content] of contents) {
     }
   }
 
-  for (const match of prose.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
-    const target = match[1].trim().replace(/ /g, "-");
+  for (const match of prose.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/gu)) {
+    const target = match[1].trim().replaceAll(' ', "-");
     if (!pageNames.has(target)) {
       errors.push(`${file}: unresolved Wiki link [[${match[1]}]]`);
     }
   }
 
+  // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
   if (/\/Users\/|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i.test(content)) {
     errors.push(`${file}: contains a possible private path or credential`);
   }
   for (const credential of content.matchAll(
+    // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
     /(?:api[_-]?key|token|secret)\s*[:=]\s*([^\s`]+)/gi,
   )) {
     if (!isCredentialPlaceholder(credential[1])) {
@@ -107,7 +110,7 @@ for (const [file, content] of contents) {
 const sidebar = contents.get("_Sidebar.md") ?? "";
 const sidebarTargets = wikiLinkTargets(sidebar);
 for (const pageName of pageNames) {
-  const expectedLink = `[[${pageName.replace(/-/g, " ")}]]`;
+  const expectedLink = `[[${pageName.replaceAll('-', " ")}]]`;
   if (!sidebarTargets.has(pageName)) {
     errors.push(`_Sidebar.md: missing page inventory link ${expectedLink}`);
   }
@@ -116,7 +119,7 @@ for (const pageName of pageNames) {
 const footer = contents.get("_Footer.md") ?? "";
 const footerTargets = wikiLinkTargets(footer);
 for (const requiredLink of ["[[Privacy]]", "[[Wiki Maintenance]]"]) {
-  const requiredTarget = requiredLink.slice(2, -2).replace(/ /g, "-");
+  const requiredTarget = requiredLink.slice(2, -2).replaceAll(' ', "-");
   if (!footerTargets.has(requiredTarget)) {
     errors.push(`_Footer.md: missing required link ${requiredLink}`);
   }

@@ -1,7 +1,6 @@
 import { createPrompt, promptWithValidation, type Prompt } from '../modules/prompt';
 import { validateCurrency, validatePercentage } from '../modules/input-validator';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 
 export interface DebtItem {
   type: string;
@@ -18,7 +17,7 @@ export interface DebtProfileData {
   irregular_expenses?: string;
 }
 
-async function promptYesNo(
+function promptYesNo(
   rl: Prompt,
   question: string
 ): Promise<boolean> {
@@ -242,11 +241,10 @@ export async function runDebtProfileSection(state: OnboardingState): Promise<Onb
     if (totalDebtBalance > 0) {
       console.log(`Total debt: $${totalDebtBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
       console.log(`Weighted average interest rate: ${(weightedInterestRate * 100).toFixed(2)}%`);
-      console.log('');
     } else {
       console.log('No debt reported - excellent position!');
-      console.log('');
     }
+    console.log('');
 
     return state;
   } finally {

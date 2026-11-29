@@ -4,9 +4,8 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "fs";
+import { existsSync, rmSync, readFileSync } from "fs";
 import { join } from "path";
-import { spawn } from "bun";
 
 const PROJECT_ROOT = process.cwd();
 const TEST_STATE_FILE = join(PROJECT_ROOT, ".onboarding-state.test.json");
@@ -138,7 +137,7 @@ describe("Full Setup Flow Integration Test", () => {
     expect(validateCurrency("1000")).toBe(1000);
     expect(validateCurrency("1,000")).toBe(1000);
     expect(validateCurrency("$1,000")).toBe(1000);
-    expect(validateCurrency("1000.50")).toBe(1000.50);
+    expect(validateCurrency("1000.50")).toBe(1000.5);
     expect(validateCurrency("$1,234.56")).toBe(1234.56);
   });
 
@@ -171,9 +170,9 @@ describe("Full Setup Flow Integration Test", () => {
 
     const testData = {
       user_name: "TestUser",
-      liquid_assets_total: 10000,
+      liquid_assets_total: 10_000,
       liquid_assets_count: 2,
-      portfolio_value: 100000,
+      portfolio_value: 100_000,
       risk_tolerance: "moderate"
     };
 
@@ -212,7 +211,7 @@ describe("Full Setup Flow Integration Test", () => {
 
     expect(isComplete(state)).toBe(false);
 
-    const sections: Array<[string, string | null]> = [
+    const sections: [string, string | null][] = [
       ["liquid_assets", "investments"],
       ["investments", "cash_flow"],
       ["cash_flow", "debt"],
@@ -280,7 +279,7 @@ describe("State Persistence", () => {
     const defaultStatePath = join(PROJECT_ROOT, ".onboarding-state.json");
     expect(existsSync(defaultStatePath)).toBe(true);
 
-    const content = readFileSync(defaultStatePath, "utf-8");
+    const content = readFileSync(defaultStatePath, "utf8");
     const parsed = JSON.parse(content);
 
     expect(parsed.version).toBe("1.0");
@@ -344,7 +343,7 @@ describe("Full Setup Flow Integration", () => {
     expect(existsSync(defaultStatePath)).toBe(true);
 
     const liquidAssetsData = {
-      total: 50000,
+      total: 50_000,
       accounts_count: 3,
       average_yield: 0.045,
       structure: ["2 business accounts", "1 high-yield savings"]
@@ -360,7 +359,7 @@ describe("Full Setup Flow Integration", () => {
     expect(state.data.liquid_assets).toEqual(liquidAssetsData);
 
     const investmentsData = {
-      portfolio_value: 250000,
+      portfolio_value: 250_000,
       brokerage: "Fidelity",
       holdings_count: 12,
       asset_allocation: {
@@ -380,7 +379,7 @@ describe("Full Setup Flow Integration", () => {
     expect(state.current_section).toBe("cash_flow");
 
     const cashFlowData = {
-      monthly_income: 15000,
+      monthly_income: 15_000,
       monthly_expenses: 8000,
       income_sources: ["W2 salary", "Consulting income"],
       expense_categories: ["Housing", "Business expenses", "Personal"]
@@ -395,8 +394,8 @@ describe("Full Setup Flow Integration", () => {
     expect(state.current_section).toBe("debt");
 
     const debtData = {
-      total_debt: 50000,
-      margin_balance: 50000,
+      total_debt: 50_000,
+      margin_balance: 50_000,
       margin_rate: 0.1375,
       other_debt: []
     };
@@ -498,22 +497,22 @@ describe("Full Setup Flow Integration", () => {
     saveState(state);
 
     state = loadState()!;
-    saveSectionData(state, "liquid_assets", { total: 10000 });
+    saveSectionData(state, "liquid_assets", { total: 10_000 });
     markSectionComplete(state, "liquid_assets", "investments");
     saveState(state);
 
     state = loadState()!;
     expect(state.completed_sections).toContain("liquid_assets");
-    expect(state.data.liquid_assets.total).toBe(10000);
-    saveSectionData(state, "investments", { portfolio_value: 100000 });
+    expect(state.data.liquid_assets.total).toBe(10_000);
+    saveSectionData(state, "investments", { portfolio_value: 100_000 });
     markSectionComplete(state, "investments", "cash_flow");
     saveState(state);
 
     state = loadState()!;
     expect(state.completed_sections).toContain("liquid_assets");
     expect(state.completed_sections).toContain("investments");
-    expect(state.data.liquid_assets.total).toBe(10000);
-    expect(state.data.investments.portfolio_value).toBe(100000);
+    expect(state.data.liquid_assets.total).toBe(10_000);
+    expect(state.data.investments.portfolio_value).toBe(100_000);
     expect(state.current_section).toBe("cash_flow");
   });
 

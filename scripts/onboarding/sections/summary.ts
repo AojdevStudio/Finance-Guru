@@ -1,9 +1,7 @@
 import { createPrompt, promptWithValidation, type Prompt } from '../modules/prompt';
-import type { OnboardingState } from '../modules/progress';
-import { getSectionData, markSectionComplete, saveState, clearState, OPTIONAL_SECTIONS } from '../modules/progress';
+import { type OnboardingState, getSectionData, markSectionComplete, saveState, clearState, OPTIONAL_SECTIONS, saveSectionData } from '../modules/progress';
 import { generateAllConfigs, type UserData } from '../modules/yaml-generator';
 import { validateNonEmpty } from '../modules/input-validator';
-import { saveSectionData } from '../modules/progress';
 import type { LiquidAssetsData } from './liquid-assets';
 import type { InvestmentPortfolioData } from './investment-portfolio';
 import type { CashFlowData } from './cash-flow';
@@ -61,7 +59,7 @@ function formatPercentage(value?: number): string {
   return `${(value * 100).toFixed(2)}%`;
 }
 
-async function promptYesNo(
+function promptYesNo(
   rl: Prompt,
   question: string
 ): Promise<boolean> {
@@ -139,7 +137,7 @@ function displayPreferencesSummary(data: any): void {
   if (data.focus_areas && data.focus_areas.length > 0) {
     console.log(`     Focus Areas:`);
     data.focus_areas.forEach((area: string) => {
-      console.log(`       - ${area.replace(/_/g, ' ')}`);
+      console.log(`       - ${area.replaceAll('_', ' ')}`);
     });
   } else {
     console.log(`     Focus Areas: None specified`);
@@ -199,8 +197,8 @@ export async function runSummarySection(state: OnboardingState): Promise<Onboard
       'Save this profile and generate configuration files? (y/n): '
     );
 
+    console.log('');
     if (confirmed) {
-      console.log('');
       console.log('✅ Confirmed! Generating configuration files...');
       console.log('');
 
@@ -247,7 +245,6 @@ export async function runSummarySection(state: OnboardingState): Promise<Onboard
       }
 
     } else {
-      console.log('');
       console.log('❌ Profile not saved');
       console.log('');
 
@@ -256,15 +253,14 @@ export async function runSummarySection(state: OnboardingState): Promise<Onboard
         'Do you want to restart from the beginning? (y/n): '
       );
 
+      console.log('');
       if (restartChoice) {
-        console.log('');
         console.log('🔄 Restarting onboarding...');
         console.log('Please run the setup script again.');
         console.log('');
 
         clearState();
       } else {
-        console.log('');
         console.log('💾 Your progress has been saved');
         console.log('You can resume later by running: bun scripts/onboarding/index.ts --resume');
         console.log('');

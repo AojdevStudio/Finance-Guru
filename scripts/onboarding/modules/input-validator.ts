@@ -14,12 +14,12 @@ function matchOneOf<T extends string>(values: readonly T[], input: string): T | 
 }
 
 export function validateCurrency(input: string): number {
-  const cleaned = input.replace(/[$,]/g, '').trim();
+  const cleaned = input.replaceAll(/[$,]/gu, '').trim();
 
   const num = parseFloat(cleaned);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid currency format: ${input}`);
+    throw new TypeError(`Invalid currency format: ${input}`);
   }
 
   if (num < 0) {
@@ -30,12 +30,12 @@ export function validateCurrency(input: string): number {
 }
 
 export function validatePercentage(input: string): number {
-  const cleaned = input.replace(/%/g, '').trim();
+  const cleaned = input.replaceAll('%', '').trim();
 
   const num = parseFloat(cleaned);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid percentage format: ${input}`);
+    throw new TypeError(`Invalid percentage format: ${input}`);
   }
 
   if (num < 0 || num > 100) {
@@ -54,7 +54,7 @@ export function validatePositiveInteger(input: string): number {
   const num = parseInt(input.trim(), 10);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid integer format: ${input}`);
+    throw new TypeError(`Invalid integer format: ${input}`);
   }
 
   if (num < 0) {
@@ -76,7 +76,7 @@ export function validateNonEmpty(input: string): string {
 
 export function validateEmail(input: string): string {
   const trimmed = input.trim();
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
   if (!emailRegex.test(trimmed)) {
     throw new Error(`Invalid email format: ${input}`);
@@ -96,7 +96,7 @@ export function validateRiskTolerance(input: string): RiskTolerance {
 }
 
 export function validateInvestmentPhilosophy(input: string): InvestmentPhilosophy {
-  const match = matchOneOf(INVESTMENT_PHILOSOPHIES, input.toLowerCase().replace(/\s+/g, '_').trim());
+  const match = matchOneOf(INVESTMENT_PHILOSOPHIES, input.toLowerCase().replaceAll(/\s+/gu, '_').trim());
 
   if (match) {
     return match;
@@ -128,7 +128,7 @@ export function validateBrokerage(input: string): string {
   return knownBrokerages[lowerInput] || normalized;
 }
 
-export function validateEnum(input: string, allowedValues: string[], fieldName: string = 'value'): string {
+export function validateEnum(input: string, allowedValues: string[], fieldName = 'value'): string {
   const normalized = input.toLowerCase().trim();
 
   if (allowedValues.includes(normalized)) {

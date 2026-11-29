@@ -2,8 +2,7 @@ import { createPrompt, promptWithValidation, type Prompt } from '../modules/prom
 import { writeFileSync } from 'fs';
 import { join } from 'path';
 import { validateNonEmpty } from '../modules/input-validator';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 
 export interface EnvSetupData {
   user_name: string;
@@ -16,7 +15,7 @@ export interface EnvSetupData {
   brokerage_account_number?: string;
 }
 
-async function promptYesNo(
+function promptYesNo(
   rl: Prompt,
   question: string
 ): Promise<boolean> {
@@ -28,7 +27,7 @@ async function promptYesNo(
   });
 }
 
-function generateEnvFile(envData: EnvSetupData, state: OnboardingState): void {
+function generateEnvFile(envData: EnvSetupData): void {
   const timestamp = new Date().toISOString();
   const projectRoot = process.cwd();
 
@@ -74,7 +73,7 @@ NOTEBOOKS_PATH="${projectRoot}/notebooks"
 `;
 
   const envPath = join(projectRoot, '.env');
-  writeFileSync(envPath, envContent, { encoding: 'utf-8' });
+  writeFileSync(envPath, envContent, { encoding: 'utf8' });
 
   console.log('');
   console.log(`✅ Generated .env file at: ${envPath}`);
@@ -204,7 +203,7 @@ export async function runEnvSetupSection(state: OnboardingState): Promise<Onboar
       envData.brokerage_account_number = brokerageAccountNumber;
     }
 
-    generateEnvFile(envData, state);
+    generateEnvFile(envData);
 
     saveSectionData(state, 'env_setup', envData);
 
