@@ -6,7 +6,8 @@ import { dirname, relative, resolve } from "node:path";
 const root = process.cwd();
 const roots = ["README.md", "RELEASE_NOTES.md", "PRIVACY.md", "docs"];
 const markdownLink = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)/gu;
-const ignoredPrefix = /^(?:[a-z][a-z0-9+.-]*:|#|\/)/iu;
+// oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
+const ignoredPrefix = /^(?:[a-z][a-z0-9+.-]*:|#|\/)/i;
 
 function markdownFiles(path) {
   const absolute = resolve(root, path);

@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "docs:check-links": "bun run scripts/qa/validate-doc-links.mjs",
+    "docs:test-links": "bun run scripts/qa/validate-doc-links.test.mjs",
     "wiki:check-source": "bun run scripts/qa/validate-wiki-source.mjs",
     "wiki:test-source": "bun run scripts/qa/validate-wiki-source.test.mjs",
     "test": "uv run pytest tests/python/ -v",

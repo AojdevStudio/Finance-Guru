@@ -59,6 +59,8 @@ API_KEY=your-api-key
   const rejectedFence = await createFixture("# Home\n\n~~~~\nnot closed\n");
   const rejectedEmptyInlineLink = await createFixture("# Home\n\n[missing destination]()\n");
   const rejectedMissingInlineLink = await createFixture("# Home\n\n[missing page](Missing-Page.md)\n");
+  // U+017F (long s) case-folds to "s", so a Unicode case-insensitive scheme check would skip this link.
+  const rejectedLookalikeScheme = await createFixture("# Home\n\n[fake](http\u017F://example.com)\n");
   const acceptedExternalAndAnchorLinks = await createFixture(
     "# Home\n\n[GitHub](https://github.com/AojdevStudio/Finance-Guru) [section](#details)\n",
   );
@@ -79,6 +81,9 @@ API_KEY=your-api-key
   const missingInlineLinkResult = validate(rejectedMissingInlineLink);
   assert.notEqual(missingInlineLinkResult.status, 0, "missing inline Markdown link targets must fail");
   assert.match(missingInlineLinkResult.output, /unresolved inline Markdown link/u);
+  const lookalikeSchemeResult = validate(rejectedLookalikeScheme);
+  assert.notEqual(lookalikeSchemeResult.status, 0, "a non-ASCII lookalike URL scheme must not pass as external");
+  assert.match(lookalikeSchemeResult.output, /unresolved inline Markdown link/u);
   assert.equal(
     validate(acceptedExternalAndAnchorLinks).status,
     0,

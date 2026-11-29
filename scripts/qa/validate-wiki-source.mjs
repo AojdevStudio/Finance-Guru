@@ -51,7 +51,8 @@ const proseWithoutFences = (content, file) => {
   return prose.join("\n");
 };
 const isCredentialPlaceholder = (value) =>
-  /^(?:your[-_]|example[-_]|placeholder[-_]|replace[-_]|redacted[-_]|<|\$\{|\{\{)/iu.test(
+  // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
+  /^(?:your[-_]|example[-_]|placeholder[-_]|replace[-_]|redacted[-_]|<|\$\{|\{\{)/i.test(
     value.replaceAll(/^["']|["'.,;:]+$/gu, ""),
   );
 
@@ -76,7 +77,8 @@ for (const [file, content] of contents) {
       continue;
     }
 
-    if (/^(?:https?:\/\/|mailto:|#)/iu.test(destination)) continue;
+    // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
+    if (/^(?:https?:\/\/|mailto:|#)/i.test(destination)) continue;
 
     const target = relative(wikiRoot, resolve(wikiRoot, destination.split("#", 1)[0]));
     if (!contents.has(target)) {
@@ -91,11 +93,13 @@ for (const [file, content] of contents) {
     }
   }
 
-  if (/\/Users\/|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/iu.test(content)) {
+  // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
+  if (/\/Users\/|BEGIN (?:RSA |OPENSSH )?PRIVATE KEY/i.test(content)) {
     errors.push(`${file}: contains a possible private path or credential`);
   }
   for (const credential of content.matchAll(
-    /(?:api[_-]?key|token|secret)\s*[:=]\s*([^\s`]+)/giu,
+    // oxlint-disable-next-line require-unicode-regexp -- with i, the u flag folds non-ASCII letters (U+017F, U+212A) onto ASCII.
+    /(?:api[_-]?key|token|secret)\s*[:=]\s*([^\s`]+)/gi,
   )) {
     if (!isCredentialPlaceholder(credential[1])) {
       errors.push(`${file}: contains a possible private credential value`);
