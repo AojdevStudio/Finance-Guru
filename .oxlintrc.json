@@ -14,31 +14,39 @@
     "node": true
   },
   "rules": {
-    "eslint/one-var": "off",
-    "eslint/no-magic-numbers": "off",
-    "eslint/sort-keys": "off",
-    "eslint/sort-imports": "off",
-    "eslint/func-style": "off",
-    "eslint/no-ternary": "off",
-    "eslint/id-length": "off",
-    "eslint/no-continue": "off",
-    "eslint/init-declarations": "off",
-    "eslint/prefer-named-capture-group": "off",
+    // Style rules that only encode taste, or that contradict each other.
+    "eslint/one-var": "off", // One declaration per line is the norm here. Merging them adds nothing.
+    "eslint/no-magic-numbers": "off", // Thresholds, ports, and exit codes read best inline.
+    "eslint/sort-keys": "off", // Key order follows the domain, and it sets the order of generated YAML.
+    "eslint/sort-imports": "off", // Its fix sorts members inside one import only. Declaration order is taste.
+    "eslint/func-style": "off", // The code mixes declarations and arrow constants on purpose.
+    "eslint/no-ternary": "off", // Bans every ternary.
+    "eslint/id-length": "off", // Short names (i, a, b) are idiomatic in loops and sort callbacks.
+    "eslint/no-continue": "off", // An early continue is a guard clause.
+    "eslint/init-declarations": "off", // Fights `let x: T;` assigned in branches.
+    "eslint/prefer-named-capture-group": "off", // Positional groups are fine in short patterns.
+    "import/no-named-export": "off", // Contradicts prefer-default-export. The repo uses named exports.
+    "import/prefer-default-export": "off", // See no-named-export.
+    "import/group-exports": "off", // Exports sit next to their definitions.
+    "import/exports-last": "off", // See group-exports.
+    "import/no-nodejs-modules": "off", // These are Node and Bun tools. Node builtins are the point.
+    "import/consistent-type-specifier-style": "off", // Inline and top-level type imports both work under verbatimModuleSyntax.
+    "typescript/consistent-type-definitions": "off", // Its fix to interface drops the implicit index signature and broke Record<string, unknown> callers.
+    "node/no-sync": "off", // Hooks and CLIs are short-lived and read files synchronously on purpose.
+    "unicorn/no-null": "off", // SQLite rows and JSON use null. Swapping in undefined changes behavior.
+    "promise/avoid-new": "off", // Wrapping callback APIs needs new Promise.
+    // Size limits. Splitting long functions is a refactor for its own change.
     "eslint/max-statements": "off",
     "eslint/max-params": "off",
     "eslint/max-lines": "off",
     "eslint/max-lines-per-function": "off",
     "unicorn/max-nested-calls": "off",
     "import/max-dependencies": "off",
-    "import/no-named-export": "off",
-    "import/prefer-default-export": "off",
-    "import/group-exports": "off",
-    "import/exports-last": "off",
-    "import/no-nodejs-modules": "off",
-    "node/no-sync": "off",
-    "unicorn/no-null": "off",
-    "promise/avoid-new": "off",
+    // Type-aware. Every mutable library type (Database, Response) trips it, with no bug behind any hit.
     "typescript/prefer-readonly-parameter-types": "off",
+    // Tuned, not off.
+    "eslint/curly": ["error", "multi-line"],
+    "eslint/capitalized-comments": ["error", "always", { "ignoreConsecutiveComments": true, "ignoreInlineComments": true }],
     "unicorn/filename-case": ["error", { "cases": { "kebabCase": true, "snakeCase": true } }]
   },
   "ignorePatterns": [
