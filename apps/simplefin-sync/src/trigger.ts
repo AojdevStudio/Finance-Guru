@@ -94,7 +94,7 @@ export function createFileSeenStore(statePath: string): SeenTransactionStore {
     if (loaded) return;
     const file = Bun.file(statePath);
     if (await file.exists()) {
-      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the file this store writes, as before. Schema parse tracked in the PR.
+      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the file this store writes, as before. Schema parse is issue #346.
       const parsed = JSON.parse(await file.text()) as SeenStateFile;
       for (const key of parsed.seen ?? []) {
         seen.add(key);

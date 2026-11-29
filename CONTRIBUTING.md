@@ -7,7 +7,7 @@ Short version — before you open a pull request:
 1. Read [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) end-to-end
 2. Fork, clone, run `./setup.sh`
 3. Create a feature branch off `main`
-4. Run `uv run ruff format .`, `uv run ruff check .`, `uv run mypy src/`, `uv run pytest`
+4. Run `uv run ruff format .`, `uv run ruff check .`, `uv run mypy src/`, `uv run pytest`, `bun run lint`
 5. Open a PR — [Pullfrog](https://pullfrog.com/) and [CodeRabbit](https://www.coderabbit.ai/) review it automatically
 
 ## Filing issues

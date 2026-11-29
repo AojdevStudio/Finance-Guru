@@ -84,7 +84,7 @@ export function createClient(accessUrl: string): SimpleFinClient {
         throw new SimpleFinError(res.status, body);
       }
 
-      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the bridge response shape, as before. Schema parse tracked in the PR.
+      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the bridge response shape, as before. Schema parse is issue #346.
       return (await res.json()) as SfinAccountSet;
     },
   };

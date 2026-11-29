@@ -51,7 +51,11 @@ uv run ruff format --check .
 uv run ruff check .
 uv run mypy src/
 uv run pytest -m "not integration"
+bun install --frozen-lockfile
+bun run lint
 ```
+
+- `bun run lint` runs [oxlint](https://oxc.rs/docs/guide/usage/linter/) on the TypeScript and JavaScript code, with type-aware rules on `apps/simplefin-sync`. The rules and the reason for each one turned off are in `.oxlintrc.json`. Ruff stays the Python linter.
 
 - The pre-commit hook runs the full [pytest](https://docs.pytest.org/) suite with the 80% coverage gate on every commit, so a commit takes about ten seconds. Tests marked `integration` need real API keys.
 - Tests assume no `.env` in the repository root. A scaffolded `.env` holds placeholder strings such as `your_monthly_dividend_income_here`, and `python-dotenv` loads them, which fails the margin-metrics tests with `could not convert string to float`. Delete the file or fill in real numbers.
