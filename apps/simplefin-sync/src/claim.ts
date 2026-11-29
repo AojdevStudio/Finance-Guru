@@ -25,7 +25,7 @@ if (process.env.SIMPLEFIN_ACCESS_URL?.trim()) {
   process.exit(1);
 }
 
-const claimUrl = Buffer.from(setupToken, "base64").toString("utf-8").trim();
+const claimUrl = Buffer.from(setupToken, "base64").toString("utf8").trim();
 let claimOrigin: string;
 try {
   const parsed = new URL(claimUrl);
@@ -67,16 +67,16 @@ try {
   if (!parsed.username || !parsed.password) {
     throw new Error("missing user:password userinfo");
   }
-} catch (err) {
-  console.error("✗ Response doesn't look like a valid access URL:", err);
+} catch (error) {
+  console.error("✗ Response doesn't look like a valid access URL:", error);
   process.exit(1);
 }
 
 let updated: string;
 try {
-  updated = persistAccessUrl(readFileSync(ENV_PATH, "utf-8"), accessUrl);
-} catch (err) {
-  console.error(`✗ ${err instanceof Error ? err.message : String(err)}`);
+  updated = persistAccessUrl(readFileSync(ENV_PATH, "utf8"), accessUrl);
+} catch (error) {
+  console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
   console.error("  Recover the access URL manually:");
   console.error(`  ${accessUrl}`);
   process.exit(1);

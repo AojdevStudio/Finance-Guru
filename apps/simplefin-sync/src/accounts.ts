@@ -8,7 +8,7 @@ if (!accessUrl) {
 }
 
 function sanitizeForTerminal(text: string): string {
-  return text.replace(/[\x00-\x1f\x7f]/g, "");
+  return text.replaceAll(/[\x00-\x1F\x7F]/g, "");
 }
 
 const client = createClient(accessUrl);
@@ -19,7 +19,7 @@ const startDate = toSfinTimestamp(
 const data = await client.fetchAccounts({ startDate, pending: true });
 
 const reportedErrors = [...(data.errors ?? []), ...(data.errlist ?? [])];
-if (reportedErrors.length) {
+if (reportedErrors.length > 0) {
   console.warn("⚠ SimpleFIN reported errors (partial failure):");
   for (const e of reportedErrors) {
     const msg = typeof e === "string" ? e : (e.msg ?? JSON.stringify(e));

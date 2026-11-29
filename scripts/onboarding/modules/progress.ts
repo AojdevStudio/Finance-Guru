@@ -43,7 +43,7 @@ export function loadState(): OnboardingState | null {
   }
 
   try {
-    const content = readFileSync(statePath, 'utf-8');
+    const content = readFileSync(statePath, 'utf8');
     return JSON.parse(content) as OnboardingState;
   } catch (error) {
     console.error('Failed to load onboarding state:', error);
@@ -57,7 +57,7 @@ export function saveState(state: OnboardingState): void {
   try {
     state.last_updated = new Date().toISOString();
     const content = JSON.stringify(state, null, 2);
-    writeFileSync(statePath, content, 'utf-8');
+    writeFileSync(statePath, content, 'utf8');
   } catch (error) {
     console.error('Failed to save onboarding state:', error);
     throw error;
@@ -147,7 +147,6 @@ export function getTimeSinceLastUpdate(state: OnboardingState): string {
     return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
   } else if (diffMinutes > 0) {
     return `${diffMinutes} minute${diffMinutes > 1 ? 's' : ''} ago`;
-  } else {
-    return 'just now';
   }
+  return 'just now';
 }

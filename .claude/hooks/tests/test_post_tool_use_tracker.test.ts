@@ -109,7 +109,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const logPath = join(getCacheDir(), "edited-files.log");
     expect(existsSync(logPath)).toBe(true);
 
-    const logContent = readFileSync(logPath, "utf-8");
+    const logContent = readFileSync(logPath, "utf8");
     expect(logContent).toContain(filePath);
     expect(logContent).toContain("src");
   });
@@ -123,7 +123,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const logPath = join(getCacheDir(), "edited-files.log");
     expect(existsSync(logPath)).toBe(true);
 
-    const logContent = readFileSync(logPath, "utf-8");
+    const logContent = readFileSync(logPath, "utf8");
     expect(logContent).toContain(filePath);
     expect(logContent).toContain("backend");
   });
@@ -137,7 +137,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const logPath = join(getCacheDir(), "edited-files.log");
     expect(existsSync(logPath)).toBe(true);
 
-    const logContent = readFileSync(logPath, "utf-8");
+    const logContent = readFileSync(logPath, "utf8");
     expect(logContent).toContain(filePath);
     expect(logContent).toContain("frontend");
   });
@@ -180,7 +180,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
     expect(existsSync(affectedReposPath)).toBe(true);
 
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("frontend");
   });
 
@@ -193,7 +193,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
     expect(existsSync(affectedReposPath)).toBe(true);
 
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("backend");
   });
 
@@ -206,7 +206,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
     expect(existsSync(affectedReposPath)).toBe(true);
 
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("database");
   });
 
@@ -219,7 +219,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
     expect(existsSync(affectedReposPath)).toBe(true);
 
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("packages/shared");
   });
 
@@ -232,7 +232,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
     expect(existsSync(affectedReposPath)).toBe(true);
 
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("root");
   });
 
@@ -244,7 +244,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     await runHook(createTestInput("Edit", filePath2));
 
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
-    const repos = readFileSync(affectedReposPath, "utf-8")
+    const repos = readFileSync(affectedReposPath, "utf8")
       .split("\n")
       .filter(r => r.length > 0);
 
@@ -295,14 +295,14 @@ describe("post-tool-use-tracker hook with Bun", () => {
     }
 
     const logPath = join(getCacheDir(), "edited-files.log");
-    const logContent = readFileSync(logPath, "utf-8");
+    const logContent = readFileSync(logPath, "utf8");
 
     expect(logContent).toContain("file1.ts");
     expect(logContent).toContain("file2.ts");
     expect(logContent).toContain("file3.tsx");
 
     const affectedReposPath = join(getCacheDir(), "affected-repos.txt");
-    const repos = readFileSync(affectedReposPath, "utf-8");
+    const repos = readFileSync(affectedReposPath, "utf8");
     expect(repos).toContain("src");
     expect(repos).toContain("backend");
     expect(repos).toContain("frontend");

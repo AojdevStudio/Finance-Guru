@@ -181,7 +181,7 @@ export function isSettledTransaction(transaction: SfinTransaction): boolean {
 }
 
 function stableKey(...parts: string[]): string {
-  return createHash("sha256").update(parts.join("\u001f")).digest("hex").slice(0, 16);
+  return createHash("sha256").update(parts.join("\u001F")).digest("hex").slice(0, 16);
 }
 
 export function detectionFromTransaction(
@@ -317,7 +317,7 @@ async function writeTriggerLog(
   const logDir = path.join(projectRoot, "notebooks", "auto-tickets", "runs");
   const logPath = path.join(
     logDir,
-    `simplefin-trigger-${now.toISOString().replace(/[:.]/g, "-")}-${detection.transactionKey}.json`,
+    `simplefin-trigger-${now.toISOString().replaceAll(/[:.]/g, "-")}-${detection.transactionKey}.json`,
   );
   const payload = {
     event: "simplefin_deposit_detection",
@@ -426,7 +426,7 @@ export async function pollDepositTriggers(options: PollOptions): Promise<PollRes
 }
 
 function scrubSensitiveText(value: string): string {
-  let scrubbed = value.replace(/https?:\/\/[^@\s]+@/g, "https://[redacted]@");
+  let scrubbed = value.replaceAll(/https?:\/\/[^@\s]+@/g, "https://[redacted]@");
   const accessUrl = process.env.SIMPLEFIN_ACCESS_URL?.trim();
   if (accessUrl) {
     scrubbed = scrubbed.split(accessUrl).join("[redacted]");

@@ -80,8 +80,8 @@ describe("Onboarding Resume Integration Test", () => {
     const state = createNewState();
     saveSectionData(state, "liquid_assets", {
       checking_balance: 5000,
-      savings_balance: 10000,
-      total: 15000
+      savings_balance: 10_000,
+      total: 15_000
     });
     saveState(state);
 
@@ -90,8 +90,8 @@ describe("Onboarding Resume Integration Test", () => {
 
     expect(sectionData).toBeDefined();
     expect(sectionData?.checking_balance).toBe(5000);
-    expect(sectionData?.savings_balance).toBe(10000);
-    expect(sectionData?.total).toBe(15000);
+    expect(sectionData?.savings_balance).toBe(10_000);
+    expect(sectionData?.total).toBe(15_000);
   });
 
   test("getNextSection returns correct next section", async () => {
@@ -180,7 +180,7 @@ describe("Onboarding Resume Integration Test", () => {
     const { writeFileSync } = await import("fs");
     const { loadState } = await import("../../scripts/onboarding/modules/progress");
 
-    writeFileSync(TEST_STATE_FILE, "{ invalid json }", "utf-8");
+    writeFileSync(TEST_STATE_FILE, "{ invalid json }", "utf8");
 
     const state = loadState();
     expect(state).toBeNull();
@@ -217,12 +217,12 @@ describe("Onboarding Resume Integration Test", () => {
           { ticker: "PLTR", shares: 500, cost_basis: 20 }
         ],
         fixed_income: [
-          { type: "Treasury", amount: 10000, maturity: "2030-01-01" }
+          { type: "Treasury", amount: 10_000, maturity: "2030-01-01" }
         ],
         totals: {
-          equity_value: 45000,
-          fixed_income_value: 10000,
-          total_value: 55000
+          equity_value: 45_000,
+          fixed_income_value: 10_000,
+          total_value: 55_000
         }
       }
     });
@@ -235,7 +235,7 @@ describe("Onboarding Resume Integration Test", () => {
     expect(investmentData.portfolio.equities).toHaveLength(2);
     expect(investmentData.portfolio.equities[0].ticker).toBe("TSLA");
     expect(investmentData.portfolio.fixed_income).toHaveLength(1);
-    expect(investmentData.portfolio.totals.total_value).toBe(55000);
+    expect(investmentData.portfolio.totals.total_value).toBe(55_000);
   });
 });
 

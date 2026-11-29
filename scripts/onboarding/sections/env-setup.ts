@@ -74,7 +74,7 @@ NOTEBOOKS_PATH="${projectRoot}/notebooks"
 `;
 
   const envPath = join(projectRoot, '.env');
-  writeFileSync(envPath, envContent, { encoding: 'utf-8' });
+  writeFileSync(envPath, envContent, { encoding: 'utf8' });
 
   console.log('');
   console.log(`✅ Generated .env file at: ${envPath}`);

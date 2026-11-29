@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1.0.13";
 import { behavior, parseRateTable, readMetrics, tierRateFor } from "./fidelity_margin_rate.ts";
 
-const html = Deno.readTextFileSync(new URL("./testdata/fidelity-rates-2026-10-22.html", import.meta.url));
+const html = Deno.readTextFileSync(new URL("testdata/fidelity-rates-2026-10-22.html", import.meta.url));
 
 Deno.test("parses Fidelity's tier table and base rate", () => {
   const table = parseRateTable(html);
@@ -12,19 +12,19 @@ Deno.test("parses Fidelity's tier table and base rate", () => {
 
 Deno.test("a debit picks its own tier: $75,000 is 10.625%, $150,000 is 10.575%", () => {
   const { tiers } = parseRateTable(html);
-  assertEquals(tierRateFor(tiers, 75000), 0.10625);
-  assertEquals(tierRateFor(tiers, 150000), 0.10575);
+  assertEquals(tierRateFor(tiers, 75_000), 0.10625);
+  assertEquals(tierRateFor(tiers, 150_000), 0.10575);
 });
 
 Deno.test("a debit with cents at a tier's top stays in that tier", () => {
   const { tiers } = parseRateTable(html);
-  assertEquals(tierRateFor(tiers, 99999.5), 0.10625);
-  assertEquals(tierRateFor(tiers, 100000), 0.10575);
+  assertEquals(tierRateFor(tiers, 99_999.5), 0.10625);
+  assertEquals(tierRateFor(tiers, 100_000), 0.10575);
 });
 
 Deno.test("a stale 10.875% configured rate differs from the tier rate", () => {
   const { tiers } = parseRateTable(html);
-  assertEquals(Math.abs(tierRateFor(tiers, 75000) - 0.10875) > 0.000001, true);
+  assertEquals(Math.abs(tierRateFor(tiers, 75_000) - 0.10875) > 0.000001, true);
 });
 
 Deno.test("a changed page layout fails instead of returning no tiers", () => {
@@ -33,11 +33,11 @@ Deno.test("a changed page layout fails instead of returning no tiers", () => {
 
 const now = new Date("2026-10-26T14:20:00Z");
 const metrics = (syncedAt: string) =>
-  JSON.stringify({ margin_balance: 75000, annual_interest_rate: 0.10625, as_of_date: "2026-10-26", ledger_synced_at: syncedAt });
+  JSON.stringify({ margin_balance: 75_000, annual_interest_rate: 0.10625, as_of_date: "2026-10-26", ledger_synced_at: syncedAt });
 
 Deno.test("a ledger synced minutes ago gives the engine's debt and configured rate", () => {
   const m = readMetrics(metrics("2026-10-26T14:18:00+00:00"), now, 24);
-  assertEquals([m.margin_balance, m.annual_interest_rate], [75000, 0.10625]);
+  assertEquals([m.margin_balance, m.annual_interest_rate], [75_000, 0.10625]);
 });
 
 Deno.test("an old ledger fails even though as_of_date is today", () => {
@@ -46,7 +46,7 @@ Deno.test("an old ledger fails even though as_of_date is today", () => {
 
 Deno.test("engine output without ledger_synced_at fails", () => {
   assertThrows(
-    () => readMetrics(JSON.stringify({ margin_balance: 75000, annual_interest_rate: 0.10625 }), now, 24),
+    () => readMetrics(JSON.stringify({ margin_balance: 75_000, annual_interest_rate: 0.10625 }), now, 24),
     Error,
     "missing margin_balance",
   );
@@ -55,7 +55,7 @@ Deno.test("engine output without ledger_synced_at fails", () => {
 Deno.test("a rate page that stalls mid-body fails the check at the timeout and writes nothing", async () => {
   // The engine process: it reports a fresh ledger, so only the page can fail.
   const engineOut = new TextEncoder().encode(JSON.stringify({
-    margin_balance: 75000,
+    margin_balance: 75_000,
     annual_interest_rate: 0.10625,
     ledger_synced_at: new Date().toISOString(),
   }));

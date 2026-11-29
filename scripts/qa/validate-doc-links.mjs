@@ -22,7 +22,7 @@ const failures = [];
 for (const file of roots.flatMap(markdownFiles)) {
   const text = readFileSync(file, "utf8");
   for (const match of text.matchAll(markdownLink)) {
-    const target = match[1].replace(/^<|>$/g, "");
+    const target = match[1].replaceAll(/^<|>$/g, "");
     if (ignoredPrefix.test(target)) continue;
     const pathname = decodeURIComponent(target.split(/[?#]/, 1)[0]);
     const resolved = resolve(dirname(file), pathname);

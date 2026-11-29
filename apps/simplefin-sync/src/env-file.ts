@@ -6,7 +6,7 @@ function replaceSingleAssignment(env: string, key: EnvKey, value: string): strin
   if (matches !== 1) {
     throw new Error(`.env must define ${key}= exactly once, found ${matches}`);
   }
-  return env.replace(assignment, () => `${key}=${value}`);
+  return env.replaceAll(assignment, () => `${key}=${value}`);
 }
 
 /** Returns the .env text with the spent setup token cleared and the access URL stored. */

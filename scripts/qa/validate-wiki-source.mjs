@@ -26,7 +26,7 @@ const navigationFiles = ["_Sidebar.md", "_Footer.md"];
 const wikiLinkTargets = (content) =>
   new Set(
     [...content.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)].map(([, target]) =>
-      target.trim().replace(/ /g, "-"),
+      target.trim().replaceAll(' ', "-"),
     ),
   );
 const proseWithoutFences = (content, file) => {
@@ -53,7 +53,7 @@ const proseWithoutFences = (content, file) => {
 };
 const isCredentialPlaceholder = (value) =>
   /^(?:your[-_]|example[-_]|placeholder[-_]|replace[-_]|redacted[-_]|<|\$\{|\{\{)/i.test(
-    value.replace(/^["']|["'.,;:]+$/g, ""),
+    value.replaceAll(/^["']|["'.,;:]+$/g, ""),
   );
 
 for (const navigationFile of navigationFiles) {
@@ -63,7 +63,7 @@ for (const navigationFile of navigationFiles) {
 }
 
 for (const [file, content] of contents) {
-  const prose = proseWithoutFences(content, file).replace(/`[^`]+`/g, "");
+  const prose = proseWithoutFences(content, file).replaceAll(/`[^`]+`/g, "");
   const h1Count = [...prose.matchAll(/^# (?!#)/gm)].length;
   if (!file.startsWith("_") && h1Count !== 1) {
     errors.push(`${file}: expected exactly one H1, found ${h1Count}`);
@@ -86,7 +86,7 @@ for (const [file, content] of contents) {
   }
 
   for (const match of prose.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
-    const target = match[1].trim().replace(/ /g, "-");
+    const target = match[1].trim().replaceAll(' ', "-");
     if (!pageNames.has(target)) {
       errors.push(`${file}: unresolved Wiki link [[${match[1]}]]`);
     }
@@ -107,7 +107,7 @@ for (const [file, content] of contents) {
 const sidebar = contents.get("_Sidebar.md") ?? "";
 const sidebarTargets = wikiLinkTargets(sidebar);
 for (const pageName of pageNames) {
-  const expectedLink = `[[${pageName.replace(/-/g, " ")}]]`;
+  const expectedLink = `[[${pageName.replaceAll('-', " ")}]]`;
   if (!sidebarTargets.has(pageName)) {
     errors.push(`_Sidebar.md: missing page inventory link ${expectedLink}`);
   }
@@ -116,7 +116,7 @@ for (const pageName of pageNames) {
 const footer = contents.get("_Footer.md") ?? "";
 const footerTargets = wikiLinkTargets(footer);
 for (const requiredLink of ["[[Privacy]]", "[[Wiki Maintenance]]"]) {
-  const requiredTarget = requiredLink.slice(2, -2).replace(/ /g, "-");
+  const requiredTarget = requiredLink.slice(2, -2).replaceAll(' ', "-");
   if (!footerTargets.has(requiredTarget)) {
     errors.push(`_Footer.md: missing required link ${requiredLink}`);
   }

@@ -66,9 +66,9 @@ export function mergeAccountSets(pages: SfinAccountSet[]): SfinAccountSet {
       ...account,
       transactions: [...transactions.values()],
     })),
-    ...(lastWithConnections?.connections !== undefined
-      ? { connections: lastWithConnections.connections }
-      : {}),
+    ...(lastWithConnections?.connections === undefined
+      ? {}
+      : { connections: lastWithConnections.connections }),
   };
 }
 

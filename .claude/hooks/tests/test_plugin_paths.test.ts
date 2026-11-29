@@ -15,7 +15,7 @@ interface HookHandler {
 type HookEvents = Record<string, { hooks: HookHandler[] }[]>;
 
 function handlers(path: string): HookHandler[] {
-  const events: HookEvents = JSON.parse(readFileSync(path, "utf-8")).hooks;
+  const events: HookEvents = JSON.parse(readFileSync(path, "utf8")).hooks;
   return Object.values(events).flatMap((groups) => groups.flatMap((group) => group.hooks));
 }
 
@@ -40,7 +40,7 @@ describe("plugin hook paths", () => {
     for (const script of scripts) {
       expect(realpathSync(join(PLUGIN_ROOT, script))).toBe(join(PLUGIN_ROOT, script));
     }
-    expect(JSON.parse(readFileSync(SETTINGS_PATH, "utf-8")).hooks.PreToolUse).toEqual([{
+    expect(JSON.parse(readFileSync(SETTINGS_PATH, "utf8")).hooks.PreToolUse).toEqual([{
       matcher: "Bash",
       hooks: [{
         type: "command",
@@ -52,7 +52,7 @@ describe("plugin hook paths", () => {
   });
 
   it("ships the session-start loader through the plugin hooks file", () => {
-    const events = JSON.parse(readFileSync(PLUGIN_HOOKS_PATH, "utf-8")).hooks;
+    const events = JSON.parse(readFileSync(PLUGIN_HOOKS_PATH, "utf8")).hooks;
 
     expect(Object.keys(events)).toEqual(["SessionStart"]);
     for (const handler of handlers(PLUGIN_HOOKS_PATH)) {

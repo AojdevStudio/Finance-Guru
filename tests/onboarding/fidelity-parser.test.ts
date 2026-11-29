@@ -69,7 +69,7 @@ describe('FidelityParser.parseBalancesCSV', () => {
     expect(balances.settledCash).toBe(-250);
     expect(balances.netDebit).toBe(-1000);
     expect(balances.marginInterestAccrued).toBe(-12.34);
-    expect(balances.totalAccountValue).toBe(10500);
+    expect(balances.totalAccountValue).toBe(10_500);
   });
 
   it('keeps a negative equity percentage and total account value', async () => {

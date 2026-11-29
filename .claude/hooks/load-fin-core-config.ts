@@ -32,7 +32,7 @@ function isInstance(root: string): boolean {
 
 function scaffoldedProject(pyproject: string): boolean {
   try {
-    return /^\s*name\s*=\s*["']finance-guru-instance["']/m.test(readFileSync(pyproject, 'utf-8'));
+    return /^\s*name\s*=\s*["']finance-guru-instance["']/m.test(readFileSync(pyproject, 'utf8'));
   } catch {
     return false;
   }
@@ -52,7 +52,7 @@ function dotenvValue(envFile: string, key: string): string | undefined {
   if (!existsSync(envFile)) return undefined;
   const assignment = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*)$`);
   let value: string | undefined;
-  for (const line of readFileSync(envFile, 'utf-8').split(/\r?\n/)) {
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
     const raw = assignment.exec(line)?.[1];
     if (raw === undefined) continue;
     const quoted = /^(["'])(.*?)\1/.exec(raw);
@@ -88,9 +88,9 @@ function describeLedger(ledgerFile: string): string {
     } finally {
       db.close();
     }
-  } catch (err) {
-    if (String(err).includes('no such table')) lastSync = null;
-    else return `Ledger: ${ledgerFile} could not be read (${err}).\nRun the portfolio-syncing skill before you quote a position or a balance.`;
+  } catch (error) {
+    if (String(error).includes('no such table')) lastSync = null;
+    else return `Ledger: ${ledgerFile} could not be read (${error}).\nRun the portfolio-syncing skill before you quote a position or a balance.`;
   }
   if (!lastSync) {
     return `Ledger: ${ledgerFile} has no balance sync yet.\nRun the portfolio-syncing skill before you quote a position or a balance.`;
@@ -105,15 +105,15 @@ function describeLedger(ledgerFile: string): string {
 
 function loadFile(path: string): string {
   try {
-    return readFileSync(path, 'utf-8');
-  } catch (err) {
+    return readFileSync(path, 'utf8');
+  } catch {
     return `[File not found: ${path}]`;
   }
 }
 
 function main() {
   let inputData = '';
-  process.stdin.setEncoding('utf-8');
+  process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => {
     inputData += chunk;
   });
@@ -186,8 +186,8 @@ ${ledger ? describeLedger(ledger) : 'The ledger is not a local SQLite file, so i
 
     process.exit(0);
 
-  } catch (err) {
-    console.error(`Finance Guru core config loader failed: ${err}`);
+  } catch (error) {
+    console.error(`Finance Guru core config loader failed: ${error}`);
     process.exit(1);
   }
 }

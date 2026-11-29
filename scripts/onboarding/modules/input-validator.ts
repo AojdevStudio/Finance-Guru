@@ -14,12 +14,12 @@ function matchOneOf<T extends string>(values: readonly T[], input: string): T | 
 }
 
 export function validateCurrency(input: string): number {
-  const cleaned = input.replace(/[$,]/g, '').trim();
+  const cleaned = input.replaceAll(/[$,]/g, '').trim();
 
   const num = parseFloat(cleaned);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid currency format: ${input}`);
+    throw new TypeError(`Invalid currency format: ${input}`);
   }
 
   if (num < 0) {
@@ -30,12 +30,12 @@ export function validateCurrency(input: string): number {
 }
 
 export function validatePercentage(input: string): number {
-  const cleaned = input.replace(/%/g, '').trim();
+  const cleaned = input.replaceAll('%', '').trim();
 
   const num = parseFloat(cleaned);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid percentage format: ${input}`);
+    throw new TypeError(`Invalid percentage format: ${input}`);
   }
 
   if (num < 0 || num > 100) {
@@ -54,7 +54,7 @@ export function validatePositiveInteger(input: string): number {
   const num = parseInt(input.trim(), 10);
 
   if (isNaN(num)) {
-    throw new Error(`Invalid integer format: ${input}`);
+    throw new TypeError(`Invalid integer format: ${input}`);
   }
 
   if (num < 0) {
@@ -96,7 +96,7 @@ export function validateRiskTolerance(input: string): RiskTolerance {
 }
 
 export function validateInvestmentPhilosophy(input: string): InvestmentPhilosophy {
-  const match = matchOneOf(INVESTMENT_PHILOSOPHIES, input.toLowerCase().replace(/\s+/g, '_').trim());
+  const match = matchOneOf(INVESTMENT_PHILOSOPHIES, input.toLowerCase().replaceAll(/\s+/g, '_').trim());
 
   if (match) {
     return match;

@@ -19,8 +19,8 @@ function stateWithoutTimestamps<T extends { started_at: string; last_updated: st
 
 function yamlWithoutTimestamps(yaml: string): string {
   return yaml
-    .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<timestamp>")
-    .replace(/\d{4}-\d{2}-\d{2}/g, "<date>");
+    .replaceAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<timestamp>")
+    .replaceAll(/\d{4}-\d{2}-\d{2}/g, "<date>");
 }
 
 describe("Idempotent Re-run Integration Test", () => {
@@ -55,28 +55,28 @@ describe("Idempotent Re-run Integration Test", () => {
     } = await import("../../scripts/onboarding/modules/progress");
 
     const state1 = createNewState();
-    saveSectionData(state1, "liquid_assets", { total: 10000 });
+    saveSectionData(state1, "liquid_assets", { total: 10_000 });
     markSectionComplete(state1, "liquid_assets", "investments");
     saveState(state1);
 
     const loaded1 = loadState();
-    expect(loaded1?.data.liquid_assets.total).toBe(10000);
+    expect(loaded1?.data.liquid_assets.total).toBe(10_000);
     expect(loaded1?.current_section).toBe("investments");
 
-    saveSectionData(loaded1!, "investments", { total_value: 50000 });
+    saveSectionData(loaded1!, "investments", { total_value: 50_000 });
     markSectionComplete(loaded1!, "investments", "cash_flow");
     saveState(loaded1!);
 
     const loaded2 = loadState();
-    expect(loaded2?.data.liquid_assets.total).toBe(10000);
-    expect(loaded2?.data.investments.total_value).toBe(50000);
+    expect(loaded2?.data.liquid_assets.total).toBe(10_000);
+    expect(loaded2?.data.investments.total_value).toBe(50_000);
     expect(loaded2?.current_section).toBe("cash_flow");
 
     saveState(loaded2!);
     const loaded3 = loadState();
 
-    expect(loaded3?.data.liquid_assets.total).toBe(10000);
-    expect(loaded3?.data.investments.total_value).toBe(50000);
+    expect(loaded3?.data.liquid_assets.total).toBe(10_000);
+    expect(loaded3?.data.investments.total_value).toBe(50_000);
     expect(loaded3?.completed_sections).toHaveLength(2);
   });
 
@@ -98,9 +98,9 @@ describe("Idempotent Re-run Integration Test", () => {
 
     const testData = {
       user_name: "TestUser",
-      liquid_assets_total: 10000,
+      liquid_assets_total: 10_000,
       liquid_assets_count: 2,
-      portfolio_value: 100000,
+      portfolio_value: 100_000,
       risk_tolerance: "moderate"
     };
 
@@ -129,8 +129,8 @@ describe("Idempotent Re-run Integration Test", () => {
 
     saveSectionData(state, "liquid_assets", {
       checking: 5000,
-      savings: 10000,
-      total: 15000
+      savings: 10_000,
+      total: 15_000
     });
 
     markSectionComplete(state, "liquid_assets", "investments");
@@ -138,12 +138,12 @@ describe("Idempotent Re-run Integration Test", () => {
 
     saveSectionData(state, "liquid_assets", {
       checking: 5000,
-      savings: 10000,
-      total: 15000
+      savings: 10_000,
+      total: 15_000
     });
 
     const data = getSectionData(state, "liquid_assets");
-    expect(data?.total).toBe(15000);
+    expect(data?.total).toBe(15_000);
     expect(state.completed_sections).toContain("liquid_assets");
     expect(state.completed_sections.filter(s => s === "liquid_assets")).toHaveLength(1);
   });
@@ -159,7 +159,7 @@ describe("Idempotent Re-run Integration Test", () => {
     } = await import("../../scripts/onboarding/modules/progress");
 
     const state1 = createNewState();
-    const sections: Array<[string, string | null]> = [
+    const sections: [string, string | null][] = [
       ["liquid_assets", "investments"],
       ["investments", "cash_flow"],
       ["cash_flow", "debt"],

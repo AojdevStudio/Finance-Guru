@@ -55,10 +55,12 @@ export function createClient(accessUrl: string): SimpleFinClient {
     baseUrl,
     async fetchAccounts(query = {}) {
       const params = new URLSearchParams();
-      if (query.startDate !== undefined)
+      if (query.startDate !== undefined) {
         params.set("start-date", String(query.startDate));
-      if (query.endDate !== undefined)
+      }
+      if (query.endDate !== undefined) {
         params.set("end-date", String(query.endDate));
+      }
       if (query.pending) params.set("pending", "1");
       if (query.balancesOnly) params.set("balances-only", "1");
       for (const id of query.accountIds ?? []) params.append("account", id);

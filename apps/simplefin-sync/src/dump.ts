@@ -23,7 +23,7 @@ const startDate = toSfinTimestamp(
 );
 
 function redactCredentials(message: string): string {
-  let s = message.replace(
+  let s = message.replaceAll(
     /https?:\/\/[^@\s/]+:[^@\s/]+@/g,
     "https://[redacted]@",
   );
@@ -46,8 +46,8 @@ try {
     },
   );
   process.stdout.write(JSON.stringify(data));
-} catch (err) {
-  const message = err instanceof Error ? err.message : "unknown error";
+} catch (error) {
+  const message = error instanceof Error ? error.message : "unknown error";
   console.error(`✗ SimpleFIN dump failed: ${redactCredentials(message)}`);
   process.exit(1);
 }

@@ -86,13 +86,13 @@ function processTemplate(template: string, data: Readonly<Record<string, unknown
   let result = template;
 
   const ifRegex = /\{\{#if\s+(\w+)\}\}([\s\S]*?)\{\{\/if\}\}/g;
-  result = result.replace(ifRegex, (match, condition: string, content: string) => {
+  result = result.replaceAll(ifRegex, (match, condition: string, content: string) => {
     const value = data[condition];
     return value ? content : '';
   });
 
   const varRegex = /\{\{(\w+)\}\}/g;
-  result = result.replace(varRegex, (match, key: string) => {
+  result = result.replaceAll(varRegex, (match, key: string) => {
     const value = data[key];
     return value !== undefined && value !== null ? String(value) : '';
   });
@@ -132,9 +132,9 @@ function loadTemplate(templateName: string): string {
   const templatePath = join(__dirname, 'templates', `${templateName}.template.yaml`);
 
   try {
-    return readFileSync(templatePath, 'utf-8');
+    return readFileSync(templatePath, 'utf8');
   } catch (error) {
-    throw new Error(`Failed to load template ${templateName}: ${error}`);
+    throw new Error(`Failed to load template ${templateName}: ${error}`, { cause: error });
   }
 }
 
@@ -154,11 +154,11 @@ export function generateSystemContext(data: UserData): string {
   const templatePath = join(__dirname, 'templates', 'system-context.template.md');
 
   try {
-    const template = readFileSync(templatePath, 'utf-8');
+    const template = readFileSync(templatePath, 'utf8');
     const preparedData = prepareUserData(data);
     return processTemplate(template, preparedData);
   } catch (error) {
-    throw new Error(`Failed to generate system-context.md: ${error}`);
+    throw new Error(`Failed to generate system-context.md: ${error}`, { cause: error });
   }
 }
 
@@ -166,11 +166,11 @@ export function generateClaudeMd(data: UserData): string {
   const templatePath = join(__dirname, 'templates', 'CLAUDE.template.md');
 
   try {
-    const template = readFileSync(templatePath, 'utf-8');
+    const template = readFileSync(templatePath, 'utf8');
     const preparedData = prepareUserData(data);
     return processTemplate(template, preparedData);
   } catch (error) {
-    throw new Error(`Failed to generate CLAUDE.md: ${error}`);
+    throw new Error(`Failed to generate CLAUDE.md: ${error}`, { cause: error });
   }
 }
 
@@ -178,19 +178,19 @@ export function generateEnv(data: UserData): string {
   const templatePath = join(__dirname, 'templates', 'env.template');
 
   try {
-    const template = readFileSync(templatePath, 'utf-8');
+    const template = readFileSync(templatePath, 'utf8');
     const preparedData = prepareUserData(data);
     return processTemplate(template, preparedData);
   } catch (error) {
-    throw new Error(`Failed to generate .env: ${error}`);
+    throw new Error(`Failed to generate .env: ${error}`, { cause: error });
   }
 }
 
 export function writeConfigFile(filePath: string, content: string): void {
   try {
-    writeFileSync(filePath, content, 'utf-8');
+    writeFileSync(filePath, content, 'utf8');
   } catch (error) {
-    throw new Error(`Failed to write file ${filePath}: ${error}`);
+    throw new Error(`Failed to write file ${filePath}: ${error}`, { cause: error });
   }
 }
 
