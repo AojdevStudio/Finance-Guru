@@ -17,11 +17,13 @@
     "typecheck": "echo 'Python project - typecheck skipped'",
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint",
+    "lint": "oxlint && oxlint --type-aware apps/simplefin-sync",
     "clean": "turbo run clean"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "turbo": "^2.3.0"
   },
   "peerDependencies": {

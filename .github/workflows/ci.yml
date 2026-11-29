@@ -43,6 +43,9 @@ jobs:
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile
 
+      - name: TypeScript and JavaScript lint (oxlint)
+        run: bun run lint
+
       - name: Install dependencies
         run: uv sync --locked --dev
 

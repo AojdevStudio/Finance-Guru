@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "node", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error",
+    "style": "error"
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true,
+    "node": true
+  },
+  "rules": {
+    "eslint/one-var": "off",
+    "eslint/no-magic-numbers": "off",
+    "eslint/sort-keys": "off",
+    "eslint/sort-imports": "off",
+    "eslint/func-style": "off",
+    "eslint/no-ternary": "off",
+    "eslint/id-length": "off",
+    "eslint/no-continue": "off",
+    "eslint/init-declarations": "off",
+    "eslint/prefer-named-capture-group": "off",
+    "eslint/max-statements": "off",
+    "eslint/max-params": "off",
+    "eslint/max-lines": "off",
+    "eslint/max-lines-per-function": "off",
+    "unicorn/max-nested-calls": "off",
+    "import/max-dependencies": "off",
+    "import/no-named-export": "off",
+    "import/prefer-default-export": "off",
+    "import/group-exports": "off",
+    "import/exports-last": "off",
+    "import/no-nodejs-modules": "off",
+    "node/no-sync": "off",
+    "unicorn/no-null": "off",
+    "promise/avoid-new": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+    "unicorn/filename-case": ["error", { "cases": { "kebabCase": true, "snakeCase": true } }]
+  },
+  "ignorePatterns": [
+    ".dev/pr-kit/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "docs-site/.astro/**"
+  ]
+}
