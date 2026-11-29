@@ -72,7 +72,9 @@ Deno.test("a rate page that stalls mid-body fails the check at the timeout and w
   // The network: headers arrive, the body never does, and the request's signal
   // errors the body the way a real fetch does.
   let fetched!: () => void;
-  const fetchCalled = new Promise<void>((r) => fetched = r);
+  const fetchCalled = new Promise<void>((resolve) => {
+    fetched = resolve;
+  });
   const realFetch = globalThis.fetch;
   const realTimeout = AbortSignal.timeout;
   AbortSignal.timeout = (ms: number) => {

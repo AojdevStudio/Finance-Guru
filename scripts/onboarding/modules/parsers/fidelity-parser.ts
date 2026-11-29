@@ -6,8 +6,8 @@ const FIDELITY_CORE_CASH_SYMBOLS: ReadonlySet<string> = new Set(['SPAXX', 'FDRXX
 /** Parses a Fidelity amount such as `$1,234.56` or `($12.34)`. Parentheses mean negative. */
 export function parseAccountingNumber(raw: string): number {
   const trimmed = raw.trim();
-  const negative = /^\(.*\)$/.test(trimmed);
-  const value = parseFloat(trimmed.replaceAll(/[$,()\s]/g, ''));
+  const negative = /^\(.*\)$/u.test(trimmed);
+  const value = parseFloat(trimmed.replaceAll(/[$,()\s]/gu, ''));
   return negative ? -Math.abs(value) : value;
 }
 

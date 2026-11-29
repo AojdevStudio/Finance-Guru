@@ -32,6 +32,8 @@ export function instanceDir(ctx: EngineCtx): string {
   return resolve(dir);
 }
 
+const text = (b: Uint8Array) => new TextDecoder().decode(b).trim();
+
 /** Run an engine module in the instance, the way an owner runs it from there. */
 export async function runEngine(ctx: EngineCtx, module: string, extraArgs: string[] = []): Promise<string> {
   const dir = instanceDir(ctx);
@@ -44,7 +46,6 @@ export async function runEngine(ctx: EngineCtx, module: string, extraArgs: strin
     stdout: "piped",
     stderr: "piped",
   }).output();
-  const text = (b: Uint8Array) => new TextDecoder().decode(b).trim();
   if (!out.success) {
     throw new Error(`python -m ${module} failed (exit ${out.code}): ${text(out.stdout)}\n${text(out.stderr)}`);
   }

@@ -8,7 +8,7 @@ import type { SfinAccountSet, SfinAccountsQuery } from "./types";
 
 export interface SimpleFinClient {
   baseUrl: string;
-  fetchAccounts(query?: SfinAccountsQuery): Promise<SfinAccountSet>;
+  fetchAccounts: (query?: SfinAccountsQuery) => Promise<SfinAccountSet>;
 }
 
 declare const secretBrand: unique symbol;
@@ -23,6 +23,7 @@ interface ParsedAccessUrl {
 
 function basicAuthHeader(username: string, password: string): BasicAuthHeader {
   const encoded = Buffer.from(`${username}:${password}`).toString("base64");
+  // oxlint-disable-next-line no-unsafe-type-assertion -- the brand constructor is the one place this cast lives.
   return `Basic ${encoded}` as BasicAuthHeader;
 }
 
@@ -40,7 +41,7 @@ export function parseAccessUrl(accessUrl: string): ParsedAccessUrl {
     throw new Error("Access URL missing user:password userinfo");
   }
   return {
-    baseUrl: `${url.origin}${url.pathname.replace(/\/$/, "")}`,
+    baseUrl: `${url.origin}${url.pathname.replace(/\/$/u, "")}`,
     authHeader: basicAuthHeader(
       decodeURIComponent(url.username),
       decodeURIComponent(url.password),
@@ -83,17 +84,18 @@ export function createClient(accessUrl: string): SimpleFinClient {
         throw new SimpleFinError(res.status, body);
       }
 
+      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the bridge response shape, as before. Schema parse tracked in the PR.
       return (await res.json()) as SfinAccountSet;
     },
   };
 }
 
 export class SimpleFinError extends Error {
-  constructor(
-    readonly status: number,
-    body: string,
-  ) {
+  readonly status: number;
+
+  constructor(status: number, body: string) {
     super(`SimpleFIN HTTP ${status}: ${body}`);
+    this.status = status;
     this.name = "SimpleFinError";
   }
 }

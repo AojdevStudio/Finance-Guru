@@ -24,7 +24,7 @@ const startDate = toSfinTimestamp(
 
 function redactCredentials(message: string): string {
   let s = message.replaceAll(
-    /https?:\/\/[^@\s/]+:[^@\s/]+@/g,
+    /https?:\/\/[^@\s/]+:[^@\s/]+@/gu,
     "https://[redacted]@",
   );
   if (accessUrl) s = s.split(accessUrl).join("[redacted]");
@@ -39,9 +39,9 @@ try {
     now,
     (index, total, window) => {
       const from = new Date(window.startDate * 1000).toISOString().slice(0, 10);
-      const to = window.endDate
-        ? new Date(window.endDate * 1000).toISOString().slice(0, 10)
-        : "now";
+      const to = window.endDate === undefined
+        ? "now"
+        : new Date(window.endDate * 1000).toISOString().slice(0, 10);
       console.error(`SimpleFIN dump window ${index + 1}/${total} ${from}..${to}`);
     },
   );

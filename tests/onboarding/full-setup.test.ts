@@ -4,9 +4,8 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "fs";
+import { existsSync, rmSync, readFileSync } from "fs";
 import { join } from "path";
-import { spawn } from "bun";
 
 const PROJECT_ROOT = process.cwd();
 const TEST_STATE_FILE = join(PROJECT_ROOT, ".onboarding-state.test.json");

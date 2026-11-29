@@ -19,8 +19,8 @@ function stateWithoutTimestamps<T extends { started_at: string; last_updated: st
 
 function yamlWithoutTimestamps(yaml: string): string {
   return yaml
-    .replaceAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g, "<timestamp>")
-    .replaceAll(/\d{4}-\d{2}-\d{2}/g, "<date>");
+    .replaceAll(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, "<timestamp>")
+    .replaceAll(/\d{4}-\d{2}-\d{2}/gu, "<date>");
 }
 
 describe("Idempotent Re-run Integration Test", () => {

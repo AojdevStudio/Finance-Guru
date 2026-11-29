@@ -85,13 +85,13 @@ export type TemplateData = UserData & DerivedTemplateData;
 function processTemplate(template: string, data: Readonly<Record<string, unknown>>): string {
   let result = template;
 
-  const ifRegex = /\{\{#if\s+(\w+)\}\}([\s\S]*?)\{\{\/if\}\}/g;
+  const ifRegex = /\{\{#if\s+(\w+)\}\}([\s\S]*?)\{\{\/if\}\}/gu;
   result = result.replaceAll(ifRegex, (match, condition: string, content: string) => {
     const value = data[condition];
     return value ? content : '';
   });
 
-  const varRegex = /\{\{(\w+)\}\}/g;
+  const varRegex = /\{\{(\w+)\}\}/gu;
   result = result.replaceAll(varRegex, (match, key: string) => {
     const value = data[key];
     return value !== undefined && value !== null ? String(value) : '';
@@ -112,7 +112,7 @@ function formatCurrency(value?: number): string {
 function prepareUserData(data: UserData): TemplateData {
   const now = new Date();
   const timestamp = now.toISOString();
-  const date = now.toISOString().split('T')[0];
+  const [date] = now.toISOString().split('T');
 
   return {
     ...data,

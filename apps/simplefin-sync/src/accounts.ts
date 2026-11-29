@@ -8,7 +8,8 @@ if (!accessUrl) {
 }
 
 function sanitizeForTerminal(text: string): string {
-  return text.replaceAll(/[\x00-\x1F\x7F]/g, "");
+  // oxlint-disable-next-line no-control-regex -- stripping control characters is the point.
+  return text.replaceAll(/[\u0000-\u001F\u007F]/gu, "");
 }
 
 const client = createClient(accessUrl);
@@ -32,7 +33,7 @@ console.log(`✓ ${data.accounts.length} account(s) retrieved\n`);
 
 let totalTxns = 0;
 for (const acct of data.accounts) {
-  const isCurrencyCode = /^[A-Z]{3}$/.test(acct.currency);
+  const isCurrencyCode = /^[A-Z]{3}$/u.test(acct.currency);
   const balanceLine = isCurrencyCode
     ? Number(acct.balance).toLocaleString("en-US", {
         style: "currency",
@@ -49,8 +50,8 @@ for (const acct of data.accounts) {
   console.log(`  Transactions: ${txns.length}`);
   totalTxns += txns.length;
 
-  const recent = [...txns]
-    .sort((a, b) => b.posted - a.posted)
+  const recent = txns
+    .toSorted((a, b) => b.posted - a.posted)
     .slice(0, 3);
   for (const t of recent) {
     const dateStr = t.posted

@@ -58,13 +58,13 @@ describe('Broker Registry', () => {
     it('should throw error for unsupported broker', () => {
       expect(() => {
         getParserForBroker('schwab');
-      }).toThrow(/not yet supported/);
+      }).toThrow(/not yet supported/u);
     });
 
     it('should throw error for invalid broker', () => {
       expect(() => {
         getParserForBroker('invalid' as BrokerType);
-      }).toThrow(/not yet supported/);
+      }).toThrow(/not yet supported/u);
     });
 
     it('should return parser with all required methods', () => {

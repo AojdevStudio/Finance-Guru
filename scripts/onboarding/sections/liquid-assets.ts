@@ -1,7 +1,6 @@
 import { createPrompt, promptWithValidation } from '../modules/prompt';
 import { validateCurrency, validatePositiveInteger, validatePercentage, percentToRate } from '../modules/input-validator';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 
 export interface LiquidAssetsData {
   total: number;

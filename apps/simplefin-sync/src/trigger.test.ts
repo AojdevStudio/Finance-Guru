@@ -308,13 +308,14 @@ describe("SimpleFIN deposit trigger", () => {
 
     try {
       await Bun.write(path.join(projectRoot, "notebooks"), "not a directory");
+      // oxlint-disable-next-line await-thenable, no-confusing-void-expression -- bun:test types rejects.toThrow as void, but it returns a promise to await.
       await expect(
         pollDepositTriggers({
           client,
           seenStore,
           projectRoot,
           trigger: async (detection) => {
-            transactionKey = detection.transactionKey;
+            ({ transactionKey } = detection);
             return {
               status: "triggered",
               exitCode: 0,

@@ -34,8 +34,8 @@ const BROWSER_HEADERS = {
 // bounds reading the body.
 const FETCH_TIMEOUT_MS = 30_000;
 const TIER_RE =
-  /<td id="Debit balance">\$([\d,]+)–\$([\d,]+)<\/td>\s*<td id="Margin interest rate">([\d.]+)%/g;
-const BASE_RE = /base margin rate, effective since ([A-Z][a-z]+ \d{1,2}, \d{4}), is ([\d.]+)%/;
+  /<td id="Debit balance">\$([\d,]+)–\$([\d,]+)<\/td>\s*<td id="Margin interest rate">([\d.]+)%/gu;
+const BASE_RE = /base margin rate, effective since ([A-Z][a-z]+ \d{1,2}, \d{4}), is ([\d.]+)%/u;
 // The engine stores rates as decimals. Compare to a hundredth of a basis point.
 const RATE_TOLERANCE = 0.000001;
 const HOUR_MS = 3_600_000;

@@ -213,7 +213,7 @@ describe("load-fin-core-config hook with Bun", () => {
 
   it("should point at the ledger instead of broker CSV downloads", async () => {
     const result = await runHook({ session_id: "test-no-ledger", event: "session_start" });
-    const ledgerSection = result.stdout.split("PORTFOLIO LEDGER")[1];
+    const [, ledgerSection] = result.stdout.split("PORTFOLIO LEDGER");
 
     expect(ledgerSection).toContain(`Ledger not found at ${join(TEST_INSTANCE_ROOT, "family_office.db")}`);
     expect(ledgerSection).toContain("instance-onboarding");
@@ -466,6 +466,7 @@ describe("load-fin-core-config contract with src/", () => {
     );
 
     for (const [index, value] of configured.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each case reads the hook's output for one DATABASE_URL in turn.
       const result = await runHook(
         { session_id: "test-contract-ledger", event: "session_start" },
         false,

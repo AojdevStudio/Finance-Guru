@@ -58,7 +58,8 @@ if (!res.ok) {
   process.exit(1);
 }
 
-const accessUrl = (await res.text()).trim();
+const body = await res.text();
+const accessUrl = body.trim();
 try {
   const parsed = new URL(accessUrl);
   if (parsed.protocol !== "https:") {

@@ -5,7 +5,6 @@
 import { describe, it, expect } from 'bun:test';
 import {
   type BrokerType,
-  type BrokerInfo,
   SUPPORTED_BROKERS,
   getBrokerInfo,
   getAllBrokers,

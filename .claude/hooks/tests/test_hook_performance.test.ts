@@ -5,7 +5,6 @@ import { spawn } from "child_process";
 import { join } from "path";
 
 const HOOKS_DIR = join(import.meta.dir, "..");
-const PROJECT_ROOT = join(HOOKS_DIR, "../..");
 const MAX_EXECUTION_MS = 500;
 
 async function timeHook(

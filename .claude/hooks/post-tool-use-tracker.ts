@@ -55,11 +55,12 @@ function getBuildCommand(repo: string, projectRoot: string): string {
     }
   }
 
-  if (repo === 'database' || repo.includes('prisma')) {
-    if (existsSync(join(repoPath, 'schema.prisma')) ||
-        existsSync(join(repoPath, 'prisma', 'schema.prisma'))) {
-      return `cd ${repoPath} && npx prisma generate`;
-    }
+  if (
+    (repo === 'database' || repo.includes('prisma')) &&
+    (existsSync(join(repoPath, 'schema.prisma')) ||
+      existsSync(join(repoPath, 'prisma', 'schema.prisma')))
+  ) {
+    return `cd ${repoPath} && npx prisma generate`;
   }
 
   return '';
@@ -103,7 +104,7 @@ function processHook(inputData: string) {
       process.exit(0);
     }
 
-    if (/\.(md|markdown)$/.test(filePath)) {
+    if (/\.(md|markdown)$/u.test(filePath)) {
       process.exit(0);
     }
 
@@ -146,7 +147,7 @@ function processHook(inputData: string) {
         .split('\n')
         .filter(cmd => cmd.length > 0);
 
-      const uniqueCommands = `${[...new Set(commands)].sort().join('\n')}\n`;
+      const uniqueCommands = `${[...new Set(commands)].toSorted().join('\n')}\n`;
       writeFileSync(join(cacheDir, 'commands.txt'), uniqueCommands);
     }
 

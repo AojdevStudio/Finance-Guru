@@ -24,5 +24,5 @@ export function isBrokerSupported(brokerType: BrokerType): boolean {
 export function getSupportedBrokers(): BrokerType[] {
   return getAllBrokers()
     .map(broker => broker.id)
-    .filter(isBrokerSupported);
+    .filter((id) => isBrokerSupported(id));
 }

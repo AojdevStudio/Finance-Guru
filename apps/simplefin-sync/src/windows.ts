@@ -56,12 +56,11 @@ export function mergeAccountSets(pages: SfinAccountSet[]): SfinAccountSet {
       accounts.set(account.id, { account, transactions });
     }
   }
-  const lastWithConnections = [...pages]
-    .reverse()
-    .find((page) => page.connections !== undefined);
+  const lastWithConnections = pages.findLast((page) => page.connections !== undefined);
   return {
     errors: pages.flatMap((page) => page.errors),
     errlist: pages.flatMap((page) => page.errlist ?? []),
+    // oxlint-disable-next-line no-map-spread -- builds new account objects so the fetched pages stay unchanged.
     accounts: [...accounts.values()].map(({ account, transactions }) => ({
       ...account,
       transactions: [...transactions.values()],
@@ -92,6 +91,7 @@ export async function fetchAccountHistory(
     if (window.endDate !== undefined) {
       pageQuery.endDate = window.endDate;
     }
+    // oxlint-disable-next-line no-await-in-loop -- windows run in order so paging stops at the first quota warning.
     const page = await client.fetchAccounts(pageQuery);
     pages.push(page);
     // Bridge reports quota warnings here, and more requests past a warning disable the token.

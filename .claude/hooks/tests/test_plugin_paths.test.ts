@@ -58,7 +58,9 @@ describe("plugin hook paths", () => {
     for (const handler of handlers(PLUGIN_HOOKS_PATH)) {
       expect(handler.command).toBe("bun");
       const script = handler.args?.at(-1) ?? "";
+      // oxlint-disable-next-line no-template-curly-in-string -- the literal ${CLAUDE_PLUGIN_ROOT} placeholder is what the manifest holds.
       expect(script.startsWith("${CLAUDE_PLUGIN_ROOT}/.claude/hooks/")).toBe(true);
+      // oxlint-disable-next-line no-template-curly-in-string -- same placeholder, swapped for the real root.
       expect(realpathSync(script.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_ROOT))).toBe(
         realpathSync(join(PLUGIN_ROOT, ".claude/hooks/load-fin-core-config.ts")),
       );

@@ -30,10 +30,10 @@ export interface TriggerResult {
 }
 
 export interface SeenTransactionStore {
-  has(key: string): boolean | Promise<boolean>;
-  mark(key: string): void | Promise<void>;
-  failureCount(key: string): number | Promise<number>;
-  markFailure(key: string): number | Promise<number>;
+  has: (key: string) => boolean | Promise<boolean>;
+  mark: (key: string) => void | Promise<void>;
+  failureCount: (key: string) => number | Promise<number>;
+  markFailure: (key: string) => number | Promise<number>;
 }
 
 export interface PollOptions {
@@ -94,6 +94,7 @@ export function createFileSeenStore(statePath: string): SeenTransactionStore {
     if (loaded) return;
     const file = Bun.file(statePath);
     if (await file.exists()) {
+      // oxlint-disable-next-line no-unsafe-type-assertion -- trusts the file this store writes, as before. Schema parse tracked in the PR.
       const parsed = JSON.parse(await file.text()) as SeenStateFile;
       for (const key of parsed.seen ?? []) {
         seen.add(key);
@@ -114,8 +115,8 @@ export function createFileSeenStore(statePath: string): SeenTransactionStore {
       tempPath,
       `${JSON.stringify(
         {
-          seen: [...seen].sort(),
-          failures: Object.fromEntries([...failures].sort()),
+          seen: [...seen].toSorted(),
+          failures: Object.fromEntries([...failures].toSorted(([a], [b]) => (a < b ? -1 : 1))),
         },
         null,
         2,
@@ -150,12 +151,12 @@ export function createFileSeenStore(statePath: string): SeenTransactionStore {
 }
 
 function parseDecimalUnits(value: string): bigint | null {
-  const match = value.trim().match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
   if (!match) return null;
 
   const [, sign, whole, fractionRaw = ""] = match;
   const extra = fractionRaw.slice(MONEY_SCALE);
-  if (/[1-9]/.test(extra)) return null;
+  if (/[1-9]/u.test(extra)) return null;
 
   const fraction = fractionRaw.slice(0, MONEY_SCALE).padEnd(MONEY_SCALE, "0");
   const units = BigInt(whole) * 10_000n + BigInt(fraction || "0");
@@ -216,6 +217,7 @@ export async function findNewDepositDetections(
 
       if (
         queuedThisPoll.has(detection.transactionKey) ||
+        // oxlint-disable-next-line no-await-in-loop -- the in-poll duplicate check depends on order.
         (await seenStore.has(detection.transactionKey))
       ) {
         skippedDuplicates += 1;
@@ -263,6 +265,7 @@ async function countStreamChars(stream: ReadableStream<Uint8Array>): Promise<num
   let chars = 0;
 
   while (true) {
+    // oxlint-disable-next-line no-await-in-loop -- a stream reader yields one chunk at a time.
     const { done, value } = await reader.read();
     if (done) break;
     chars += decoder.decode(value, { stream: true }).length;
@@ -317,7 +320,7 @@ async function writeTriggerLog(
   const logDir = path.join(projectRoot, "notebooks", "auto-tickets", "runs");
   const logPath = path.join(
     logDir,
-    `simplefin-trigger-${now.toISOString().replaceAll(/[:.]/g, "-")}-${detection.transactionKey}.json`,
+    `simplefin-trigger-${now.toISOString().replaceAll(/[:.]/gu, "-")}-${detection.transactionKey}.json`,
   );
   const payload = {
     event: "simplefin_deposit_detection",
@@ -333,20 +336,6 @@ async function writeTriggerLog(
 
   await mkdir(logDir, { recursive: true });
   await Bun.write(logPath, `${JSON.stringify(payload, null, 2)}\n`);
-}
-
-async function failureCount(
-  seenStore: SeenTransactionStore,
-  key: string,
-): Promise<number> {
-  return seenStore.failureCount(key);
-}
-
-async function markFailure(
-  seenStore: SeenTransactionStore,
-  key: string,
-): Promise<number> {
-  return seenStore.markFailure(key);
 }
 
 function toScrubbedError(error: unknown, fallback: string): Error {
@@ -380,10 +369,11 @@ export async function pollDepositTriggers(options: PollOptions): Promise<PollRes
   let triggered = 0;
   let failed = 0;
   let cappedFailures = 0;
+  // oxlint-disable no-await-in-loop -- buy tickets run one at a time, and each result updates the seen store before the next.
   for (const detection of detections) {
     if (
       maxFailures > 0 &&
-      (await failureCount(options.seenStore, detection.transactionKey)) >= maxFailures
+      (await options.seenStore.failureCount(detection.transactionKey)) >= maxFailures
     ) {
       await options.seenStore.mark(detection.transactionKey);
       cappedFailures += 1;
@@ -402,7 +392,7 @@ export async function pollDepositTriggers(options: PollOptions): Promise<PollRes
       await options.seenStore.mark(detection.transactionKey);
       triggered += 1;
     } else {
-      const failures = await markFailure(options.seenStore, detection.transactionKey);
+      const failures = await options.seenStore.markFailure(detection.transactionKey);
       if (maxFailures > 0 && failures >= maxFailures) {
         await options.seenStore.mark(detection.transactionKey);
         cappedFailures += 1;
@@ -410,10 +400,11 @@ export async function pollDepositTriggers(options: PollOptions): Promise<PollRes
       failed += 1;
     }
 
-    if (logWriteError) {
+    if (logWriteError !== null) {
       throw toScrubbedError(logWriteError, "Trigger log write failed");
     }
   }
+  // oxlint-enable no-await-in-loop
 
   return {
     scannedAccounts: accountSet.accounts.length,
@@ -426,7 +417,7 @@ export async function pollDepositTriggers(options: PollOptions): Promise<PollRes
 }
 
 function scrubSensitiveText(value: string): string {
-  let scrubbed = value.replaceAll(/https?:\/\/[^@\s]+@/g, "https://[redacted]@");
+  let scrubbed = value.replaceAll(/https?:\/\/[^@\s]+@/gu, "https://[redacted]@");
   const accessUrl = process.env.SIMPLEFIN_ACCESS_URL?.trim();
   if (accessUrl) {
     scrubbed = scrubbed.split(accessUrl).join("[redacted]");
@@ -470,7 +461,8 @@ async function runCli(argv: string[]): Promise<number> {
     Number(process.env.SIMPLEFIN_TRIGGER_INTERVAL_MS ?? "") ||
     DEFAULT_POLL_INTERVAL_MS;
 
-  do {
+  // oxlint-disable no-await-in-loop -- one poll at a time, with a sleep between polls.
+  while (true) {
     try {
       const result = await pollDepositTriggers({
         client,
@@ -486,7 +478,8 @@ async function runCli(argv: string[]): Promise<number> {
     }
     if (!watch) break;
     await Bun.sleep(intervalMs);
-  } while (true);
+  }
+  // oxlint-enable no-await-in-loop
 
   return 0;
 }

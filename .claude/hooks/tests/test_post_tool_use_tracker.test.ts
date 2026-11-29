@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { join } from "path";
 import { spawn } from "child_process";
-import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "fs";
+import { rmSync, existsSync, readFileSync } from "fs";
 
 const HOOK_PATH = join(import.meta.dir, "../post-tool-use-tracker.ts");
 const TEST_PROJECT_ROOT = join(import.meta.dir, "../../..");
@@ -56,7 +56,7 @@ async function runHook(input: {
 function createTestInput(
   toolName: string,
   filePath?: string,
-  sessionId: string = "test-session"
+  sessionId = "test-session"
 ) {
   return {
     tool_name: toolName,
@@ -67,11 +67,11 @@ function createTestInput(
   };
 }
 
-function getCacheDir(sessionId: string = "test-session"): string {
+function getCacheDir(sessionId = "test-session"): string {
   return join(TEST_PROJECT_ROOT, ".claude", "tsc-cache", sessionId);
 }
 
-function cleanupCacheDir(sessionId: string = "test-session") {
+function cleanupCacheDir(sessionId = "test-session") {
   const cacheDir = getCacheDir(sessionId);
   if (existsSync(cacheDir)) {
     rmSync(cacheDir, { recursive: true, force: true });
@@ -291,6 +291,7 @@ describe("post-tool-use-tracker hook with Bun", () => {
     ];
 
     for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- the hook appends to one log, so the edits run in order.
       await runHook(createTestInput("Edit", file));
     }
 

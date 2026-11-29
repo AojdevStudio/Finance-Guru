@@ -4,8 +4,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
 
-const __dirname = import.meta.dir;
-const PROJECT_ROOT = resolve(__dirname, '../..');
+const PROJECT_ROOT = resolve(import.meta.dir, '../..');
 
 function expandHome(path: string): string {
   if (path !== '~' && !path.startsWith('~/')) return path;
@@ -32,7 +31,7 @@ function isInstance(root: string): boolean {
 
 function scaffoldedProject(pyproject: string): boolean {
   try {
-    return /^\s*name\s*=\s*["']finance-guru-instance["']/m.test(readFileSync(pyproject, 'utf8'));
+    return /^\s*name\s*=\s*["']finance-guru-instance["']/mu.test(readFileSync(pyproject, 'utf8'));
   } catch {
     return false;
   }
@@ -50,13 +49,13 @@ function pluginCopyYieldsToCheckout(): boolean {
 // ${VAR} expansion, escapes inside quotes, multi-line values, and a leading BOM.
 function dotenvValue(envFile: string, key: string): string | undefined {
   if (!existsSync(envFile)) return undefined;
-  const assignment = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*)$`);
+  const assignment = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.*)$`, "u");
   let value: string | undefined;
-  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/u)) {
     const raw = assignment.exec(line)?.[1];
     if (raw === undefined) continue;
-    const quoted = /^(["'])(.*?)\1/.exec(raw);
-    value = quoted ? quoted[2] : raw.replace(/\s+#.*$/, '').trim();
+    const quoted = /^(["'])(.*?)\1/u.exec(raw);
+    value = quoted ? quoted[2] : raw.replace(/\s+#.*$/u, '').trim();
   }
   return value;
 }

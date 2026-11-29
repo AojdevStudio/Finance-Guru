@@ -1,7 +1,6 @@
 import { createPrompt, promptWithValidation } from '../modules/prompt';
 import { validateCurrency, validateRiskTolerance, validateNonEmpty } from '../modules/input-validator';
-import type { OnboardingState } from '../modules/progress';
-import { saveSectionData, markSectionComplete, saveState } from '../modules/progress';
+import { type OnboardingState, saveSectionData, markSectionComplete, saveState } from '../modules/progress';
 
 export interface InvestmentPortfolioData {
   total_value: number;

@@ -3,7 +3,7 @@
 import { spawn } from 'bun';
 import { fileURLToPath } from 'url';
 
-export async function main(args = process.argv.slice(2)): Promise<number> {
+export function main(args = process.argv.slice(2)): Promise<number> {
   const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const child = spawn([
     'uv', 'run', '--project', repoRoot, 'python', '-m', 'src.cli.onboarding_wizard',
