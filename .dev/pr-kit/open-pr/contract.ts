@@ -19,6 +19,18 @@ export type Door = "one-way" | "two-way";
 export type FlowModel = { spec: string; passes: string; fails: string[] };
 export type Flow = { kind: "none"; reason: string } | { kind: "models"; models: FlowModel[] };
 
+/**
+ * The title of the annotation the pr-kit job leaves when every named model passes. Its message is
+ * flowDigest of the Flow it ran, so the merge gate can tell which declaration the green run checked.
+ */
+export const FLOW_NOTE = "pr-kit flow";
+/** The pr-kit.yml step that runs check.ts. Only kit v116 and later name it, so the gate trusts a note only from a job that has it. */
+export const FLOW_STEP = "Check the PR body and run its Flow models";
+
+/** A fingerprint of the models a Flow section names, in order. Edits outside Flow leave it unchanged. */
+export const flowDigest = (models: FlowModel[]): string =>
+  `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(models.map(({ spec, passes, fails }) => [spec, passes, fails]))).digest("hex")}`;
+
 export interface PullRequest {
   title?: string;
   body: string;

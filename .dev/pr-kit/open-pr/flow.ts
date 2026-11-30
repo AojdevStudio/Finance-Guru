@@ -7,11 +7,16 @@
  * (src/stdlib.rs apply_overrides, v0.4.3). So the models come from the API at the PR head, never a
  * checkout. A fetched file that names a refused module anywhere in its text, comments included, is
  * refused before anything runs: that covers imports, the spec's own name, and inner modules, without
- * trusting a parse. Every other module a spec EXTENDS or INSTANCEs must be a vetted built-in or a repo
- * file next to the spec, read the same way. Then the pinned everystate binary, digest checked, runs
- * each config with a time and memory bound:
+ * trusting a parse. The check reads and vets every .tla file in the spec's folder at the head and writes
+ * them all into the run's folder. everystate loads modules only from that folder and from what it has
+ * built in, so it resolves each name itself, as it does on the author's machine, and every file it can
+ * load was vetted. Each file and each model's
+ * inputs together have a byte limit, enforced while the response streams. Then the pinned everystate
+ * binary, digest checked, runs each config with a time and memory bound:
  *   Passes  exit 0, and the search found at least one state and finished with none left on the queue
- *   Fails   exit 11 (deadlock), 12 (invariant), or 13 (liveness). A parse or config error is no mutation.
+ *   Fails   exit 11, 12, or 13, a violation. A parse or config error is no mutation.
+ * A violation is reported by the status everystate's result line names, since exit 13 covers both
+ * liveness and action-property failures.
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -31,20 +36,24 @@ export const EVERYSTATE = {
   } as Record<string, string>,
 };
 
-/** Standard and community modules built into everystate that only compute: no file, env, or process access. */
-const VETTED = new Set([
-  "Naturals", "Integers", "Reals", "Sequences", "FiniteSets", "Bags", "TLC", "TLCExt", "Randomization",
-  "SequencesExt", "FiniteSetsExt", "BagsExt", "Functions", "Folds", "Relation", "Graphs", "UndirectedGraphs",
-  "Bitwise", "Combinatorics", "Statistics", "VectorClocks",
-]);
-/** Modules built into everystate 0.4.3 that are refused, with the reason. A repo file of the same name is refused too. */
+/**
+ * Modules built into everystate 0.4.3 that are refused, with the reason. A repo file of the same name is refused too.
+ * The vetted bundled modules (SequencesExt, FiniteSetsExt, BagsExt, Functions, Folds, Relation, Graphs,
+ * UndirectedGraphs, Bitwise, Combinatorics, Statistics, VectorClocks) are left out. They import only native
+ * modules, each other, or files in the spec's folder. Every other bundled lib/*.tla is listed here, since a
+ * file in the folder can name it and everystate then loads it and its own imports, which no one vetted.
+ */
 const REFUSED = new Map<string, string>([
   ["IOUtils", "runs commands, reads the environment, and reads and writes files"],
   ["CSV", "reads and writes files"],
   ["Json", "reads and writes files"],
   ["CBOR", "reads and writes files"],
   ["ShiViz", "loads Json, which reads and writes files"],
-  ...["GraphViz", "HTML", "SVG", "Toolbox", "DifferentialEquations", "DyadicRationals", "RealTime", "Quorum", "TLAPS"].map(
+  ...[
+    "GraphViz", "HTML", "SVG", "Toolbox", "DifferentialEquations", "DyadicRationals", "RealTime", "Quorum", "TLAPS",
+    ...["Bags", "FiniteSet", "FiniteSetsExt", "Folds", "Function", "Graph", "Quorum", "Sequence", "SequencesExt"].flatMap((m) => [`${m}Theorems`, `${m}Theorems_proofs`]),
+    "NaturalsInduction", "NaturalsInduction_proofs", "WellFoundedInduction", "WellFoundedInduction_proofs",
+  ].map(
     (m): [string, string] => [m, "is built into everystate but not vetted for this check"],
   ),
 ]);
@@ -52,12 +61,21 @@ const REFUSED = new Map<string, string>([
 export interface Limits {
   timeoutMs: number;
   memoryBytes: number;
+  /** The most one spec, module, or config file may hold. */
+  fileBytes: number;
+  /** The most one model's spec, modules, and configs may hold together. */
+  inputBytes: number;
 }
-/** Per run. A model that needs more fails the check, so it never takes down a shared runner. */
-export const LIMITS: Limits = { timeoutMs: 120_000, memoryBytes: 2 * 1024 ** 3 };
+/** Per run and per model. A model that needs more fails the check, so it never takes down a shared runner. */
+export const LIMITS: Limits = { timeoutMs: 120_000, memoryBytes: 2 * 1024 ** 3, fileBytes: 1024 ** 2, inputBytes: 4 * 1024 ** 2 };
 
-/** A file's text at the PR head, or undefined when the head has no such file. */
-export type ReadFile = (path: string) => Promise<string | undefined>;
+/** The PR head, read through the API. A reader may refuse past `maxBytes` before it holds all of it, and checkModel refuses any longer text. */
+export interface Head {
+  /** A file's text, or undefined when the head has no file at that path. */
+  read(path: string, maxBytes: number): Promise<string | undefined>;
+  /** The paths of the .tla files directly in a folder, `.` for the repo root. */
+  modules(dir: string, maxBytes: number): Promise<string[]>;
+}
 
 export interface ModelVerdict {
   ok: boolean;
@@ -67,104 +85,104 @@ export interface ModelVerdict {
   detail?: string;
 }
 
+/** Exit codes with one cause. 11, 12, and 13 each cover more than one, so the result line names those. */
 const EXIT: Record<number, string> = {
   0: "no violation",
   10: "an assumption violation",
-  11: "a deadlock",
-  12: "an invariant violation",
-  13: "a liveness violation",
   150: "a parse error",
   151: "a config error",
 };
 const VIOLATION = new Set([11, 12, 13]);
-
-/** The spec text with comments and strings blanked, so EXTENDS or INSTANCE inside them is never read. */
-function code(text: string): string {
-  let out = "";
-  let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    const two = text.slice(i, i + 2);
-    if (two === "(*") {
-      depth++;
-      i++;
-    } else if (depth > 0 && two === "*)") {
-      depth--;
-      i++;
-    } else if (depth > 0) {
-      out += text[i] === "\n" ? "\n" : " ";
-    } else if (two === "\\*") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-    } else if (text[i] === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
-      out += '""';
-    } else {
-      out += text[i];
-    }
-  }
-  return out;
-}
-
-/**
- * Every module name a module file EXTENDS or INSTANCEs. An INSTANCE may name a module the file defines
- * inside itself, so those are left out. everystate resolves EXTENDS from files and bundled modules only,
- * so every EXTENDS name counts.
- */
-export function modulesOf(text: string): string[] {
-  const src = code(text);
-  const inner = new Set([...src.matchAll(/-{4,}\s*MODULE\s+(\w+)/g)].slice(1).map((m) => m[1]));
-  const names = [
-    ...[...src.matchAll(/\bEXTENDS\s+(\w+(?:\s*,\s*\w+)*)/g)].flatMap((m) => m[1].split(",").map((x) => x.trim())),
-    ...[...src.matchAll(/\bINSTANCE\s+(\w+)/g)].map((m) => m[1]).filter((n) => !inner.has(n)),
-  ];
-  return [...new Set(names)];
-}
+/** The longest result line kept. A trace of thousands of states still fits. */
+const RESULT_CHARS = 1024 ** 2;
 
 class Refused extends Error {}
+/** A reader's refusal of a file over the bytes it was asked to hold. */
+export class TooLarge extends Error {}
+
+/** One model's reads from the PR head, each refused past the file limit or the model's remaining budget. */
+function budgeted(read: Head["read"], limits: Limits): (path: string) => Promise<string | undefined> {
+  let left = limits.inputBytes;
+  return async (path) => {
+    const max = Math.min(limits.fileBytes, left);
+    const over = () =>
+      new Refused(max === limits.fileBytes
+        ? `${path} is over the ${limits.fileBytes / 1024} KB limit for one file. Nothing ran.`
+        : `${path} takes the model's files over the ${limits.inputBytes / 1024} KB limit for one model. Nothing ran.`);
+    let text: string | undefined;
+    try {
+      text = await read(path, max);
+    } catch (e) {
+      if (e instanceof TooLarge) throw over();
+      throw e;
+    }
+    if (text === undefined) return undefined;
+    const bytes = Buffer.byteLength(text);
+    if (bytes > max) throw over();
+    left -= bytes;
+    return text;
+  };
+}
 
 /**
- * The spec and every repo module it reaches, keyed by file name, read from the PR head.
- * Refuses an unvetted built-in module and a module that is neither vetted nor a repo file.
+ * The spec and every other .tla file in its folder at the head, keyed by file name, each one vetted.
+ * Refuses a file that names a refused module, so no module everystate can load reaches one.
  */
-async function collect(spec: string, read: ReadFile): Promise<Map<string, string>> {
-  const dir = posix.dirname(spec);
+async function collect(spec: string, head: Head, take: (path: string) => Promise<string | undefined>, limits: Limits): Promise<Map<string, string>> {
   const files = new Map<string, string>();
-  const queue: Array<{ path: string; from: string }> = [{ path: spec, from: "the Flow section" }];
-  for (let next = queue.shift(); next; next = queue.shift()) {
-    const { path, from } = next;
-    const name = posix.basename(path);
-    if (files.has(name)) continue;
-    const text = await read(path);
-    if (text === undefined) throw new Refused(`${path}, named by ${from}, is missing at the PR head.`);
-    files.set(name, text);
+  const vet = (path: string, text: string) => {
     const named = text.match(/\w+/g)?.find((word) => REFUSED.has(word));
-    if (named) throw new Refused(`${path} names module ${named}, which ${REFUSED.get(named)}. Nothing ran. Model the flow without it, and keep the name out of comments too.`);
-    for (const mod of modulesOf(text)) {
-      if (!VETTED.has(mod)) queue.push({ path: posix.join(dir === "." ? "" : dir, `${mod}.tla`), from: path });
-    }
+    if (named) throw new Refused(`${path} names module ${named}, which ${REFUSED.get(named)}. Nothing ran. Model the flow without it, keep the name out of comments too, and keep files that use it out of the spec's folder.`);
+    files.set(posix.basename(path), text);
+  };
+  const specText = await take(spec);
+  if (specText === undefined) throw new Refused(`${spec}, named by the Flow section, is missing at the PR head.`);
+  vet(spec, specText);
+  let listed: string[];
+  try {
+    listed = await head.modules(posix.dirname(spec), limits.fileBytes);
+  } catch (e) {
+    if (e instanceof TooLarge) throw new Refused(`the folder of ${spec} lists more files than the check reads. Nothing ran.`);
+    throw e;
+  }
+  for (const path of listed.filter((p) => p !== spec)) {
+    const text = await take(path);
+    if (text !== undefined) vet(path, text);
   }
   return files;
 }
 
-type RunEnd = { kind: "exit"; code: number } | { kind: "signal"; signal: string } | { kind: "timeout" } | { kind: "memory" } | { kind: "partial"; queue: unknown } | { kind: "empty" };
+/** An exit, with the status and property everystate's result line names, when it names them. */
+type RunEnd =
+  | { kind: "exit"; code: number; status?: string; property?: string }
+  | { kind: "signal"; signal: string }
+  | { kind: "timeout" }
+  | { kind: "memory" }
+  | { kind: "partial"; queue: unknown }
+  | { kind: "empty" };
 
 /**
- * Whether a run that exited 0 searched every state. With -json, everystate ends on one result object.
- * A spec's Print output is a quoted TLA+ value, so it cannot forge that line. TLCSet("exit", TRUE)
- * stops the search early with exit 0 and states left on the queue, so a pass needs an empty queue.
- * A spec with no initial state also ends ok, having checked nothing, so a pass needs a state too.
+ * The fields of the result object everystate ends stdout on with -json, or undefined when its last line
+ * is not one. A spec's Print output is a quoted TLA+ value, so it cannot forge that line.
  */
-function finished(tail: string): { done: true } | { done: false; queue: unknown } | { done: false; empty: true } {
-  const last = tail.trimEnd().split("\n").at(-1) ?? "";
-  let result: unknown;
+function resultOf(last: string): Map<string, unknown> | undefined {
   try {
-    result = JSON.parse(last);
+    const result: unknown = JSON.parse(last);
+    return typeof result === "object" && result !== null ? new Map(Object.entries(result)) : undefined;
   } catch {
-    return { done: false, queue: "no result line" };
+    return undefined;
   }
-  const fields = typeof result === "object" && result !== null ? new Map(Object.entries(result)) : new Map<string, unknown>();
-  if (fields.get("status") !== "ok" || fields.get("queue") !== 0) return { done: false, queue: fields.get("queue") ?? "no queue count" };
-  const distinct = fields.get("distinct");
+}
+
+/**
+ * Whether a run that exited 0 searched every state. TLCSet("exit", TRUE) stops the search early with
+ * exit 0 and states left on the queue, so a pass needs an empty queue. A spec with no initial state also
+ * ends ok, having checked nothing, so a pass needs a state too.
+ */
+function finished(result: Map<string, unknown> | undefined): { done: true } | { done: false; queue: unknown } | { done: false; empty: true } {
+  if (!result) return { done: false, queue: "no result line" };
+  if (result.get("status") !== "ok" || result.get("queue") !== 0) return { done: false, queue: result.get("queue") ?? "no queue count" };
+  const distinct = result.get("distinct");
   return typeof distinct === "number" && distinct > 0 ? { done: true } : { done: false, empty: true };
 }
 
@@ -175,8 +193,8 @@ function rss(pid: number): number {
 }
 
 /**
- * Runs one config. Keeps only the last 4 KB of each stream, so a spec that prints forever cannot fill memory
- * or disk. The result line is read from stdout alone.
+ * Runs one config. Keeps the last 4 KB of each stream and stdout's last line, so a spec that prints forever
+ * cannot fill memory or disk. The result line is read from stdout alone.
  */
 async function runOnce(binary: string, dir: string, spec: string, config: string, limits: Limits): Promise<{ end: RunEnd; tail: string }> {
   const proc = Bun.spawn([binary, "-json", "-config", config, spec], { cwd: dir, env: { PATH: "/usr/bin:/bin", HOME: dir }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -187,22 +205,48 @@ async function runOnce(binary: string, dir: string, spec: string, config: string
   };
   const timer = setTimeout(() => stop({ kind: "timeout" }), limits.timeoutMs);
   const watch = setInterval(() => rss(proc.pid) > limits.memoryBytes && stop({ kind: "memory" }), 100);
+  // The tail is for people. The result line can hold a long counterexample, so the last line is kept
+  // whole up to RESULT_CHARS. A longer line counts as no result line.
   const drain = async (stream: ReadableStream<Uint8Array>) => {
     const decoder = new TextDecoder();
     let kept = "";
-    for await (const chunk of stream) kept = (kept + decoder.decode(chunk, { stream: true })).slice(-4096);
-    return kept + decoder.decode();
+    let line = "";
+    let over = false;
+    let last = "";
+    const take = (text: string) => {
+      kept = (kept + text).slice(-4096);
+      text.split("\n").forEach((part, i) => {
+        if (i > 0) {
+          if (over || line.trim()) last = over ? "" : line;
+          line = "";
+          over = false;
+        }
+        if (over) return;
+        line += part;
+        if (line.length > RESULT_CHARS) {
+          over = true;
+          line = "";
+        }
+      });
+    };
+    for await (const chunk of stream) take(decoder.decode(chunk, { stream: true }));
+    take(decoder.decode());
+    return { tail: kept, last: over ? "" : line.trim() ? line : last };
   };
   const [code, out, err] = await Promise.all([proc.exited, drain(proc.stdout), drain(proc.stderr)]);
-  const tail = err ? `${err.trimEnd()}\n${out}` : out;
+  const tail = err.tail ? `${err.tail.trimEnd()}\n${out.tail}` : out.tail;
   clearTimeout(timer);
   clearInterval(watch);
-  const end: RunEnd = stopped ?? (proc.signalCode ? { kind: "signal", signal: proc.signalCode } : { kind: "exit", code });
-  if (end.kind === "exit" && end.code === 0) {
-    const search = finished(out);
+  if (stopped) return { end: stopped, tail };
+  if (proc.signalCode) return { end: { kind: "signal", signal: proc.signalCode }, tail };
+  const result = resultOf(out.last);
+  if (code === 0) {
+    const search = finished(result);
     if (!search.done) return { end: "empty" in search ? { kind: "empty" } : { kind: "partial", queue: search.queue }, tail };
   }
-  return { end, tail };
+  const status = result?.get("status");
+  const property = result?.get("name");
+  return { end: { kind: "exit", code, status: typeof status === "string" ? status : undefined, property: typeof property === "string" ? property : undefined }, tail };
 }
 
 function describe(end: RunEnd, limits: Limits): string {
@@ -211,27 +255,30 @@ function describe(end: RunEnd, limits: Limits): string {
   if (end.kind === "signal") return `was killed by ${end.signal}`;
   if (end.kind === "empty") return "searched no states (exit 0, but it found no initial state)";
   if (end.kind === "partial") return `stopped before it searched every state (exit 0, queue ${String(end.queue)})`;
-  return `found ${EXIT[end.code] ?? "an unknown result"} (exit ${end.code})`;
+  if (EXIT[end.code]) return `found ${EXIT[end.code]} (exit ${end.code})`;
+  if (end.status) return `ended with status ${end.status}${end.property ? ` on ${end.property}` : ""} (exit ${end.code})`;
+  return `ended with exit ${end.code}`;
 }
 
-/** Each everystate output line, indented so no line can read as a workflow command. */
+/** Each everystate output line, indented. check.ts suspends workflow commands around all of it. */
 const quote = (tail: string) => tail.trimEnd().split("\n").slice(-15).map((l) => `  | ${l}`).join("\n");
 
 /** Checks one model: its Passes config holds and each Fails config breaks. */
-export async function checkModel(model: FlowModel, read: ReadFile, binary: string, limits: Limits = LIMITS): Promise<ModelVerdict> {
+export async function checkModel(model: FlowModel, head: Head, binary: string, limits: Limits = LIMITS): Promise<ModelVerdict> {
   const fail = (why: string, detail?: string): ModelVerdict => ({ ok: false, line: `FAIL ${model.spec}: ${why}`, detail });
+  const take = budgeted((path, max) => head.read(path, max), limits);
   let files: Map<string, string>;
+  const configs: Array<{ path: string; text: string }> = [];
   try {
-    files = await collect(model.spec, read);
+    files = await collect(model.spec, head, take, limits);
+    for (const path of [model.passes, ...model.fails]) {
+      const text = await take(path);
+      if (text === undefined) return fail(`${path} is missing at the PR head.`);
+      configs.push({ path, text });
+    }
   } catch (e) {
     if (e instanceof Refused) return fail(e.message);
     throw e;
-  }
-  const configs: Array<{ path: string; text: string }> = [];
-  for (const path of [model.passes, ...model.fails]) {
-    const text = await read(path);
-    if (text === undefined) return fail(`${path} is missing at the PR head.`);
-    configs.push({ path, text });
   }
 
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "flow-model-"));
@@ -246,7 +293,7 @@ export async function checkModel(model: FlowModel, read: ReadFile, binary: strin
       const held = passes ? end.kind === "exit" && end.code === 0 : end.kind === "exit" && VIOLATION.has(end.code);
       const what = `${passes ? "Passes" : "Fails"} ${config} ${describe(end, limits)}`;
       if (!held) {
-        const need = passes ? "It must hold with no violation." : "A Fails config must find a deadlock, an invariant violation, or a liveness violation.";
+        const need = passes ? "It must hold with no violation." : "A Fails config must end in a violation, exit 11, 12, or 13.";
         return fail(`${what}. ${need}`, quote(tail));
       }
       results.push(what);
@@ -279,14 +326,57 @@ export async function installEverystate(root: string, url = EVERYSTATE.url): Pro
   return binary;
 }
 
-/** Reads files at one commit through the contents API. A 404 is a missing file. */
-export function readAtCommit(api: string, repo: string, sha: string, token: string): ReadFile {
-  return async (path) => {
-    const res = await fetch(`${api}/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`, {
+/** The PR head at one commit, read through the contents API. Stops reading past maxBytes. */
+export function readAtCommit(api: string, repo: string, sha: string, token: string): Head {
+  const get = (path: string) =>
+    fetch(`${api}/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`, {
       headers: { Accept: "application/vnd.github.raw+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
     });
-    if (res.status === 404) return undefined;
-    if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${path} at ${sha}: ${(await res.text()).split("\n")[0]}`);
-    return res.text();
+  const failed = async (res: Response, path: string) => new Error(`GitHub answered ${res.status} for ${path || "the repo root"} at ${sha}: ${(await res.text()).split("\n")[0]}`);
+  return {
+    // A 404 or a folder is no file. A folder answers with its JSON listing, not raw text.
+    async read(path, maxBytes) {
+      const res = await get(path);
+      if (res.status === 404) return undefined;
+      if (!res.ok) throw await failed(res, path);
+      if (!res.headers.get("content-type")?.startsWith("application/vnd.github.raw")) {
+        await res.body?.cancel();
+        return undefined;
+      }
+      return readCapped(res, maxBytes);
+    },
+    async modules(dir, maxBytes) {
+      const path = dir === "." ? "" : dir;
+      const res = await get(path);
+      if (!res.ok) throw await failed(res, path);
+      const listing: unknown = JSON.parse(await readCapped(res, maxBytes));
+      if (!Array.isArray(listing)) throw new Error(`GitHub listed ${path || "the repo root"} at ${sha} as a file, not a folder.`);
+      // The contents API lists at most 1,000 entries, so a longer listing may leave out a module.
+      if (listing.length >= 1000) throw new TooLarge();
+      return listing.flatMap((entry: unknown) => {
+        const fields = typeof entry === "object" && entry !== null ? new Map(Object.entries(entry)) : new Map<string, unknown>();
+        const name = fields.get("name");
+        const at = fields.get("path");
+        return fields.get("type") === "file" && typeof name === "string" && name.endsWith(".tla") && typeof at === "string" ? [at] : [];
+      });
+    },
   };
+}
+
+/** A response body as text, refused with TooLarge as soon as it passes maxBytes, before the rest arrives. */
+export async function readCapped(res: Response, maxBytes: number): Promise<string> {
+  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) {
+    await res.body?.cancel();
+    throw new TooLarge();
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (res.body) {
+    for await (const chunk of res.body) {
+      total += chunk.byteLength;
+      if (total > maxBytes) throw new TooLarge();
+      chunks.push(chunk);
+    }
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }

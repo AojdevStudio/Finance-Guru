@@ -120,8 +120,9 @@ export type PrCommand =
    * `pinned`: the command itself names the repo with `-R`, a PR URL, or a literal REST path. `hosts`: every GitHub host it names.
    * `match`: the head commit the merge requires, which gh or GitHub checks when it merges.
    * `drift`: the gate cannot know the `repo` or PR gh picks from the current directory, or the `host` and config gh uses.
+   * `disablesAuto`: `--disable-auto` is on, so gh only turns auto-merge off and never merges.
    */
-  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; drift?: "repo" | "host"; hosts: string[]; match?: HeadMatch })
+  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; disablesAuto?: true; drift?: "repo" | "host"; hosts: string[]; match?: HeadMatch })
   /** `query` is the GraphQL text, or with `json` the `--input` request whose `query` field holds it. */
   | (Base & { kind: "graphql"; query: FieldValue; json: boolean; operationName: boolean })
   /** A REST PR write whose PR number the command builds at run time, so no check can name the PR. */
@@ -1261,20 +1262,27 @@ function ghPr(found: Found, seg: Segment, ctx: Ctx): PrCommand | null {
   }
   if (verb !== "create" && verb !== "edit" && verb !== "merge") return found.unknown ? { ...at(seg, ctx), kind: "opaque", part: "control" } : null;
   const args = readArgs(found.words, PR_FLAGS[verb], ctx.scope);
-  const base = { ...at(seg, ctx), repo: last(args, "repo") };
+  const rawRepo = last(args, "repo") || undefined;
+  const base = { ...at(seg, ctx), repo: rawRepo };
   if (args.unknown || found.unknown) return { ...base, kind: "opaque", part: "control" };
   if (verb === "merge") {
     const target = args.positionals[0];
     const url = /^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(target ?? "");
-    const pinned = base.repo !== undefined || url;
-    // -R takes [HOST/]OWNER/REPO.
-    const repoHost = base.repo?.split("/").length === 3 ? display(base.repo.split("/")[0]) : undefined;
-    const hosts = [urlHost(target), repoHost].filter((h) => h !== undefined);
+    const parsedRepo = parseRepoFlag(rawRepo);
+    const pinned = rawRepo !== undefined || url;
+    const hosts = [urlHost(target), parsedRepo.host].filter((h) => h !== undefined);
     const head = last(args, "match-head-commit");
     const match = head === undefined ? undefined : { value: { source: wordSource(head, ctx), typed: false }, json: false };
-    const repo = repoHost === undefined ? base.repo : base.repo?.split("/").slice(1).join("/");
+    const repo = parsedRepo.repo;
     const blockedMode = isOn(args, "admin") ? "admin" : isOn(args, "auto") ? "auto" : undefined;
-    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, drift: drift(ctx.scope.env.names, !url && (base.repo === undefined || target === undefined), url, ctx) };
+    // gh's flag parser (Go strconv.ParseBool) stops at the first value it cannot read, so every spelling must be one it reads,
+    // and the last must be true. Every word must be plain text, since the gate does not follow globs, and `*` can match a
+    // file named --disable-auto=false and turn this into a real merge. `#5` is a PR number to gh.
+    const spellings = args.flags.filter((f) => f.name === "disable-auto").map((f) => f.value ?? "true");
+    const on = ["1", "t", "T", "TRUE", "true", "True"];
+    const disablesAuto = (on.includes(spellings.at(-1) ?? "") && spellings.every((v) => on.includes(v) || ["0", "f", "F", "FALSE", "false", "False"].includes(v)) &&
+      found.words.every((w) => /^(?:[\w@%+:,./-][\w@%+=:,./-]*|#\d+)$/.test(w))) || undefined;
+    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, disablesAuto, drift: drift(ctx.scope.env.names, !url && (rawRepo === undefined || target === undefined), url, ctx) };
   }
   // gh reads --body-file over --body.
   const file = last(args, "body-file");
@@ -1360,6 +1368,26 @@ const isField = (flag: { name: string }): boolean => flag.name === "raw-field" |
 function urlHost(word: string | undefined): string | undefined {
   const host = word?.match(/^https?:\/\/([^/]+)/i)?.[1];
   return host === undefined ? undefined : display(host);
+}
+
+/** Parses `-R` / `--repo` as gh does: `[HOST/]OWNER/REPO`, a repository URL, or SCP-style `git@HOST:OWNER/REPO`. */
+function parseRepoFlag(raw: string | undefined): { repo: string | undefined; host: string | undefined } {
+  if (!raw) return { repo: undefined, host: undefined };
+  const url = raw.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)(?:\/([^?#]*))?/i);
+  if (url) {
+    const host = display(url[1].replace(/^[^@]*@/, ""));
+    const path = (url[2] ?? "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+    const parts = path.split("/").filter(Boolean);
+    return { host, repo: parts.length >= 2 ? parts.slice(0, 2).join("/") : raw };
+  }
+  const scp = raw.match(/^[^/@:]+@([^/:]+):(.+)$/);
+  if (scp) {
+    const path = scp[2].replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+    return { host: display(scp[1]), repo: path || raw };
+  }
+  const parts = raw.split("/");
+  if (parts.length === 3) return { host: display(parts[0]), repo: parts.slice(1).join("/") };
+  return { host: undefined, repo: raw };
 }
 
 /** The endpoint gh resolves: no scheme, host, Enterprise `api/v3` prefix, query string, or edge slashes. */

@@ -43,6 +43,9 @@ jobs:
           bun-version: 1.4.4
         env:
           HOME: ${{ runner.temp }}/setup-bun
-      - run: bun .claude/skills/open-pr/check.ts --event "$GITHUB_EVENT_PATH"
+      # The merge gate trusts a Flow note only from a job with this step, so it knows the checker
+      # suspended workflow commands (FLOW_STEP in contract.ts). Keep the name.
+      - name: Check the PR body and run its Flow models
+        run: bun .claude/skills/open-pr/check.ts --event "$GITHUB_EVENT_PATH"
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -10,9 +10,15 @@
  * A run whose event head is no longer the PR's head fails, because its verdict would land on an old
  * commit while describing the new one. That mode needs GITHUB_TOKEN with pull-requests: read.
  *
- * With --event, a Flow section that names models also runs them (flow.ts): each spec and its repo
- * modules are read from the API at the head, never a checkout, and checked with the pinned
+ * With --event, a Flow section that names models also runs them (flow.ts): each spec and the .tla files in
+ * its folder are read from the API at the head, never a checkout, and checked with the pinned
  * everystate. That needs contents: read. A `None:` Flow runs nothing. A body file is checked for shape only.
+ *
+ * With --event, the PR's title, body, and model output all print with workflow commands suspended under a
+ * random token, so no PR text can add an annotation, mask a value, or end a group. When every model passes,
+ * the job resumes commands to leave one annotation titled FLOW_NOTE whose message is the Flow's digest.
+ * The merge gate reads it to tell which models the green run checked. All output goes to stdout then,
+ * so the suspend line always comes before PR text.
  *
  * Exit 0 passes, exit 1 lists every violation with its fix.
  */
@@ -20,8 +26,9 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { tmpdir } from "node:os";
-import { checkPullRequest, formatViolations, type PullRequest } from "./contract";
-import { checkModel, installEverystate, readAtCommit, type ReadFile } from "./flow";
+import { randomUUID } from "node:crypto";
+import { checkPullRequest, FLOW_NOTE, flowDigest, formatViolations, type PullRequest } from "./contract";
+import { checkModel, installEverystate, readAtCommit, type Head } from "./flow";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -36,7 +43,7 @@ function pullRequestOf(fields: Fields): PullRequest {
   return { title: typeof title === "string" ? title : "", body: typeof body === "string" ? body : "", draft: draft === true };
 }
 
-async function fromEvent(path: string): Promise<{ pr: PullRequest; read: ReadFile }> {
+async function fromEvent(path: string): Promise<{ pr: PullRequest; read: Head }> {
   const event = fieldsOf(JSON.parse(readFileSync(path, "utf8")));
   const pr = fieldsOf(event?.pull_request);
   const number = pr?.number;
@@ -57,8 +64,22 @@ async function fromEvent(path: string): Promise<{ pr: PullRequest; read: ReadFil
   return { pr: pullRequestOf(current), read: readAtCommit(api, repo, head, token) };
 }
 
+// The token is unguessable, so nothing a PR prints can resume commands. Commands resume at exit, so the
+// job's later steps, such as setup-bun's cache save, can still annotate.
+const token = values.event ? randomUUID() : undefined;
+let resumed = false;
+const resume = () => {
+  if (token && !resumed) console.log(`::${token}::`);
+  resumed = true;
+};
+if (token) {
+  console.log(`::stop-commands::${token}`);
+  process.on("exit", resume);
+}
+const fail = token ? console.log : console.error;
+
 let pr: PullRequest;
-let read: ReadFile | undefined;
+let read: Head | undefined;
 if (values.event) {
   ({ pr, read } = await fromEvent(values.event));
 } else if (positionals[0]) {
@@ -70,7 +91,7 @@ if (values.event) {
 
 const verdict = checkPullRequest(pr);
 if (!verdict.ok) {
-  console.error(`PR body contract: ${verdict.violations.length} violation(s).\n${formatViolations(verdict.violations)}`);
+  fail(`PR body contract: ${verdict.violations.length} violation(s).\n${formatViolations(verdict.violations)}`);
   process.exit(1);
 }
 console.log(`PR body contract: pass. Door ${verdict.door}, blast radius ${verdict.blastRadius}.`);
@@ -88,12 +109,16 @@ if (flow.kind === "none") {
     if (v.ok) console.log(v.line);
     else {
       failed++;
-      console.error(v.detail ? `${v.line}\n${v.detail}` : v.line);
+      fail(v.detail ? `${v.line}\n${v.detail}` : v.line);
     }
   }
   if (failed > 0) {
-    console.error(`Flow: ${failed} of ${flow.models.length} model(s) failed.`);
+    fail(`Flow: ${failed} of ${flow.models.length} model(s) failed.`);
     process.exit(1);
   }
   console.log(`Flow: ${flow.models.length} model(s) pass.`);
+  if (token) {
+    resume();
+    console.log(`::notice title=${FLOW_NOTE}::${flowDigest(flow.models)}`);
+  }
 }
