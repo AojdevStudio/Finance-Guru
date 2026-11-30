@@ -18,6 +18,19 @@
       "reason": "Illustrative example dates in Portfolio_Positions export filenames in workflow documentation; not real account data",
       "approved_by": "ossie",
       "date": "2026-06-24"
+    },
+    {
+      "path": ".dev/pr-kit/open-pr/flow.ts",
+      "reason": "sha256 pins of the everystate 0.4.3 release binaries in the vendored PR kit (EVERYSTATE.sha256). They collide with the 64-hex bright-data-token pattern. Only these four public digests are allowed; every other scan still runs on the file.",
+      "rule": "bright-data-token",
+      "match_sha256": [
+        "cf4212622d3780b2850746f9bbbefc4e",
+        "752077931d62987806466e7684e8e1c7",
+        "7fedf2b349aa4569765e48616e7988d3",
+        "f88eeb30f2c3a0dd250cf36d77023547"
+      ],
+      "approved_by": "ossie",
+      "date": "2026-11-30"
     }
   ],
   "allowed_amounts_comment": "Currency amounts layer 7 may ignore: genuine public reference data and obviously-synthetic doc values. A household balance, income, or spend total NEVER belongs here; rewrite it as a percentage or ratio instead.",

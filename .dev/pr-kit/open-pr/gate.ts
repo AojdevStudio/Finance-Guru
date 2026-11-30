@@ -4,7 +4,8 @@
  *
  * - create and edit: the body must pass the contract in contract.ts.
  * - merge: the PR body must pass, and the review bot must have passed the exact head
- *   (land-pr/merge.ts).
+ *   (land-pr/merge.ts). A repo with the pass signal off on purpose needs a clean merge state,
+ *   every check on the head green, and a blast radius of medium or lower instead.
  *
  * - graphql: a PR create, update, or merge through `gh api graphql` is refused, and so
  *   is any GraphQL call whose query this gate cannot read.
@@ -26,7 +27,7 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { checkPullRequest, formatViolations, titleViolation, type PullRequest } from "./contract";
 import { atSource, findPrCommands, graphqlRisk, type BodySource, type FieldValue, type HeadMatch, type PrCommand } from "./command";
-import { botExempt, CODERABBIT_CHECK, decideMerge, PASS_SIGNAL, reviewBotOf, type CheckRun, type Evidence, type Review, type Thread } from "../land-pr/merge";
+import { agentRisk, botExempt, CODERABBIT_CHECK, decideMerge, PASS_SIGNAL, pullfrogOff, reviewBotOf, type CheckRun, type Evidence, type Review, type Status, type Thread } from "../land-pr/merge";
 
 interface HookInput {
   tool: string;
@@ -47,11 +48,21 @@ function parseInput(raw: string): HookInput {
 
 class Refusal extends Error {}
 
-function run(argv: string[], cwd: string): string {
-  const r = Bun.spawnSync(argv, { cwd, stdout: "pipe", stderr: "pipe", timeout: 8_000 });
+/** The hook gives the gate 120 s. Every call shares this deadline, so a slow GitHub refuses here before the hook times out. */
+const DEADLINE = Date.now() + 100_000;
+
+/** Runs a command for at most `limit` ms: 8 s for one read, longer for a read of every page. */
+function run(argv: string[], cwd: string, limit = 8_000): string {
+  const timeout = Math.min(limit, DEADLINE - Date.now());
+  if (timeout <= 0) throw new Refusal(`the gate ran out of time before \`${argv.join(" ")}\`, so it cannot check this command. Retry it.`);
+  const r = Bun.spawnSync(argv, { cwd, stdout: "pipe", stderr: "pipe", timeout });
+  if (r.exitedDueToTimeout) throw new Refusal(`\`${argv.join(" ")}\` did not finish in ${Math.round(timeout / 1000)} s, so the gate cannot check this command. Retry it.`);
   if (r.exitCode !== 0) throw new Refusal(`\`${argv.join(" ")}\` failed: ${(r.stderr.toString() || r.stdout.toString()).trim()}`);
   return r.stdout.toString().trim();
 }
+
+/** A `--paginate` read makes one request per page inside its one gh process, so it gets more time than a single read. */
+const PAGINATED = 45_000;
 
 const ghJson = (path: string, cwd: string): unknown => JSON.parse(run(["gh", "api", path], cwd));
 
@@ -90,13 +101,15 @@ const DRIFT = {
 };
 const NO_BODY = "the command sets no body. Write the body with the open-pr skill and pass it with --body-file.";
 const EXPANDED = "the command holds `$`, a backquote, `~`, or an escape that a shell expands after this gate reads it, so the gate cannot see what gh gets. Write the text as gh should get it: quote a heredoc delimiter (<<'EOF'), and put an ssh or bash -c command in single quotes.";
-const OPAQUE: Record<"control" | "field" | "program" | "shell" | "query" | "endpoint", string> = {
+const OPAQUE: Record<"control" | "field" | "program" | "shell" | "query" | "endpoint" | "unread", string> = {
+  unread:
+    "this gate reads the command differently from bash: its reading ends with a quote, `$(`, `${`, `$((`, backquote, or heredoc still open, or with a `)` that closes nothing. bash runs such text another way, so a gh command can run unchecked. Close every quote, expansion, and heredoc, and run the PR command on its own.",
   endpoint: "the shell finishes this pulls or issue endpoint at run time, with a `$...` or `$(...)` in its host, its owner and name, after `pulls` or the PR number, or in the final endpoint segment, so gh can reach any PR write, with a query string this gate cannot read. Write the endpoint as text, for example `repos/o/r/pulls` or `repos/o/r/pulls/38`.",
   query: "this REST create sends a query string, from a `?` in the path or field flags beside --input, and GitHub may read PR fields there that this gate cannot check. Put every field in the --input JSON or in -f/-F flags, not both, and keep `?` out of the path.",
   field: "a -f or -F field name comes from the shell, so this gate cannot tell which PR fields the request sets. Write each field name as text.",
   control: "the shell computes the method or a flag of this PR write, or can split an unquoted `$...` into more flags, so this gate cannot tell whether it writes a PR or what it sends. Write the method and every flag as text, and double-quote each `$...`.",
-  program: "a shell reads its program from an unquoted heredoc, a here-string, a -c script, an ssh command, or echo or printf output that the outer shell expands first, a descriptor copy such as <&3, or a file through < or <>, which can be a path to a heredoc, a pipe, or a descriptor, so this gate cannot see the PR write it runs. Quote the heredoc delimiter (<<'EOF') and give it to the shell directly, or run the PR command on its own.",
-  shell: "this gate cannot read the options of the shell this command runs: fish, csh, tcsh, mksh, yash, or posh given an option or stdin, a shell given an option word the shell computes, such as \"$opts\", or a command name the shell computes, which can be a shell. So it cannot see the PR write that shell runs. Run the PR command in bash with every option written as text, or on its own.",
+  program: "a shell reads its program from an unquoted heredoc, a here-string, a -c script, an ssh command, or echo or printf output that the outer shell expands first, a descriptor copy such as <&3, or a file through < or <>, which can be a path to a heredoc, a pipe, or a descriptor, so this gate cannot see the PR write it runs. A shell with no script file and no -c script also runs whatever a caller or another command feeds it, such as curl output, so it is refused unless it reads a heredoc, here-string, or echo the gate reads. Quote the heredoc delimiter (<<'EOF') and give it to the shell directly, save a script and run `bash file.sh`, or run the PR command on its own.",
+  shell: "this gate cannot read the options of the shell this command runs: fish, csh, tcsh, mksh, yash, or posh given an option or stdin, a shell given an option word the shell computes, such as \"$opts\", or a command name the shell computes, which can be a shell. A computed word after -n can be +n, which turns -n off. So it cannot see the PR write that shell runs. Run the PR command in bash with every option written as text, or on its own. For a syntax check of a computed path, put a literal -- first: `bash -n -- \"$f\"`.",
 };
 
 /**
@@ -205,9 +218,11 @@ function optional<T>(obj: Json, key: string, guard: (v: unknown) => v is T): T |
   return obj[key];
 }
 
-function contract(pr: PullRequest): void {
+/** Refuses a PR that breaks the contract, and returns its blast radius. */
+function contract(pr: PullRequest): string {
   const verdict = checkPullRequest(pr);
   if (!verdict.ok) throw new Refusal(`the PR body breaks the contract:\n${formatViolations(verdict.violations)}`);
+  return verdict.blastRadius;
 }
 
 function checkFields(write: "create" | "edit", fields: PrFields, fill?: Extract<PrCommand, { kind: "create" }>["fill"]): void {
@@ -215,9 +230,13 @@ function checkFields(write: "create" | "edit", fields: PrFields, fill?: Extract<
     if (fields.convertsIssue) throw new Refusal("the request converts issue into a PR, and GitHub then takes the title and body from the issue, so this gate cannot check them. Drop `issue`, and pass the title and body the open-pr skill writes.");
     if (fields.body === undefined) throw new Refusal(NO_BODY);
     if (fill && fields.title === undefined) throw new Refusal(`--${fill} has gh build the title from commits, so this gate cannot check it. Write the title with the open-pr skill and pass --title "<title>".`);
-    return contract({ title: fields.title, draft: fields.draft, body: fields.body });
+    contract({ title: fields.title, draft: fields.draft, body: fields.body });
+    return;
   }
-  if (fields.body !== undefined) return contract({ title: fields.title, body: fields.body });
+  if (fields.body !== undefined) {
+    contract({ title: fields.title, body: fields.body });
+    return;
+  }
   const title = fields.title === undefined ? null : titleViolation(fields.title);
   if (title) throw new Refusal(`the PR title breaks the contract:\n${formatViolations([title])}`);
 }
@@ -299,7 +318,7 @@ const THREADS = `query($owner: String!, $name: String!, $number: Int!, $endCurso
 /** Every review thread on the PR, across all pages. */
 function allThreads(repo: string, number: number, cwd: string): Thread[] {
   const [owner, name] = repo.split("/");
-  const pages: unknown = JSON.parse(run(["gh", "api", "graphql", "--paginate", "--slurp", "-f", `query=${THREADS}`, "-F", `owner=${owner}`, "-F", `name=${name}`, "-F", `number=${number}`], cwd));
+  const pages: unknown = JSON.parse(run(["gh", "api", "graphql", "--paginate", "--slurp", "-f", `query=${THREADS}`, "-F", `owner=${owner}`, "-F", `name=${name}`, "-F", `number=${number}`], cwd, PAGINATED));
   if (!isArr(pages)) throw new Refusal("the review threads GitHub returned are not a list of pages, so this gate cannot read CodeRabbit's open findings.");
   return pages.flatMap((page) => {
     const pull = field(field(field(page, "data", isObj, "a thread page"), "repository", isObj, "a thread page"), "pullRequest", isObj, "a thread page");
@@ -316,13 +335,14 @@ function parsePaths(x: unknown): string[] {
 
 /** Every item of a paginated REST list, read with `--paginate --slurp`. */
 function allPages(path: string, what: string, cwd: string): unknown[] {
-  const pages: unknown = JSON.parse(run(["gh", "api", `${path}?per_page=100`, "--paginate", "--slurp"], cwd));
+  const pages: unknown = JSON.parse(run(["gh", "api", `${path}?per_page=100`, "--paginate", "--slurp"], cwd, PAGINATED));
   if (!isArr(pages) || !pages.every(isArr)) throw new Refusal(`the ${what} GitHub returned is not a list of pages, so this gate cannot read CodeRabbit's verdict.`);
   return pages.flat();
 }
 
 /** What the repo's review bot left on the head, read from GitHub. */
-function evidenceFor(repo: string, pull: RestPull, cwd: string): Evidence {
+function evidenceFor(repo: string, pull: RestPull, rating: string, cwd: string): Evidence {
+  if (pullfrogOff(pull.baseRepo)) return checksFor(repo, pull, rating, cwd);
   if (reviewBotOf(pull.baseRepo) === "coderabbit") {
     const files = allPages(`repos/${repo}/pulls/${pull.number}/files`, "file list", cwd);
     const changed = field(ghJson(`repos/${repo}/pulls/${pull.number}`, cwd), "changed_files", isNum, "a PR");
@@ -339,6 +359,24 @@ function evidenceFor(repo: string, pull: RestPull, cwd: string): Evidence {
     };
   }
   return { bot: "pullfrog", runs: latestRuns(repo, pull.headSha, PASS_SIGNAL, cwd) };
+}
+
+/** Every latest check-run and commit status on the head, and the merge state, for a repo with the pass signal off. */
+function checksFor(repo: string, pull: RestPull, firstRating: string, cwd: string): Evidence {
+  const fresh = ghJson(`repos/${repo}/pulls/${pull.number}`, cwd);
+  const now = parsePull(fresh);
+  if (now.headSha !== pull.headSha) throw new Refusal(`the PR head moved from ${pull.headSha} to ${now.headSha} while the gate read it. Check the new head and pin it.`);
+  // The body can change between the two reads, so a rating above medium in either one counts.
+  const ratings = [firstRating, contract({ title: now.title, body: now.body ?? "", draft: now.draft })];
+  const rating = ratings.find((r) => !agentRisk(r)) ?? ratings[1];
+  const runs = ghJson(`repos/${repo}/commits/${pull.headSha}/check-runs?filter=latest&per_page=100`, cwd);
+  const runList = field(runs, "check_runs", isArr, "a check-run list").map(parseRun);
+  const combined = ghJson(`repos/${repo}/commits/${pull.headSha}/status?per_page=100`, cwd);
+  const statuses = field(combined, "statuses", isArr, "a combined status").map((s): Status => ({ context: field(s, "context", isStr, "a commit status"), state: field(s, "state", isStr, "a commit status"), description: field(s, "description", isStrOrNull, "a commit status") }));
+  for (const [what, total, read] of [["check-runs", field(runs, "total_count", isNum, "a check-run list"), runList.length], ["commit statuses", field(combined, "total_count", isNum, "a combined status"), statuses.length]] as const) {
+    if (total !== read) throw new Refusal(`GitHub listed ${read} of the head's ${total} ${what}, so this gate cannot prove every check is green.`);
+  }
+  return { bot: "none", mergeState: field(fresh, "mergeable_state", isStr, "a PR"), runs: runList, statuses, blastRadius: rating };
 }
 
 function latestRuns(repo: string, sha: string, name: string, cwd: string): CheckRun[] {
@@ -398,18 +436,19 @@ function checkMerge(cmd: Extract<PrCommand, { kind: "merge" }>, cwd: string): vo
     throw new Refusal(`the merge names the GitHub host ${host}, but this gate reads PRs and review verdicts on ${DEFAULT_HOST} only, so it cannot check this merge. Name no host, or merge on ${DEFAULT_HOST}.`);
   }
   const { repo, pull } = resolvePull(cmd, cwd);
-  contract({ title: pull.title, body: pull.body ?? "", draft: pull.draft });
+  const rating = contract({ title: pull.title, body: pull.body ?? "", draft: pull.draft });
   const sha = pull.headSha;
   const named = cmd.match && namedHead(cmd.match, cmd, cwd);
   if (named !== undefined && named.toLowerCase() !== sha.toLowerCase()) {
     throw new Refusal(`the merge names head ${named}, but the gate checked ${sha}, so it cannot vouch for the head gh would merge. Name the head the gate checked.`);
   }
-  if (botExempt(pull.baseRepo) && cmd.pinned) return;
-  const verdict = decideMerge({ repo: pull.baseRepo, pinned: cmd.pinned, sha, evidence: evidenceFor(repo, pull, cwd) });
-  if (!verdict.ok) throw new Refusal(`${repo}#${pull.number} cannot merge: ${verdict.reason} Follow the land-pr skill.`);
+  // Every merge pins its head, an exempt one too: without a review bot, the local review is the only check of that head.
   if (named === undefined) {
     throw new Refusal(`pin the approved head ${sha} with --match-head-commit for gh pr merge, or the sha field for the REST merge endpoint. Otherwise a concurrent push can change the head that merges.`);
   }
+  if (botExempt(pull.baseRepo) && cmd.pinned) return;
+  const verdict = decideMerge({ repo: pull.baseRepo, pinned: cmd.pinned, sha, evidence: evidenceFor(repo, pull, rating, cwd) });
+  if (!verdict.ok) throw new Refusal(`${repo}#${pull.number} cannot merge: ${verdict.reason} Follow the land-pr skill.`);
 }
 
 function classifyIssue(cmd: Extract<PrCommand, { kind: "issue-edit" }>, cwd: string): "issue" | "pull-request" {

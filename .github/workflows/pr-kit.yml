@@ -3,7 +3,7 @@ name: pr-kit
 # pull_request_target runs this workflow from the default branch, whatever the PR's base.
 # Under pull_request a PR could edit check.ts or this file and pass its own check.
 # So this job checks out the default branch, which carries the checker, and reads the PR only
-# through the event payload. A PR's base may be a branch that has no kit, such as a maintenance branch.
+# through the event payload and the API. A PR's base may be a branch that has no kit, such as a maintenance branch.
 # Never check out or run the PR's code here.
 on:
   pull_request_target:
@@ -11,6 +11,16 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
+
+# Each edit or push starts a check. check.ts reads the PR's current title, body, draft state, and head
+# from the API when it runs, and fails when the head has moved past its event's head. Runs group by
+# PR and head, so a delayed edit event for an older head never cancels the check of a newer one.
+# Limit: an edit that lands after a run read the PR can leave that run's verdict on the head until the
+# edit's own run finishes. The PR gate reads the live body at merge, so it never merges on that verdict.
+concurrency:
+  group: pr-kit-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
 
 jobs:
   body:
@@ -21,6 +31,8 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    # The Flow models run here with a per-run time and memory bound (flow.ts). This caps the whole job.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,3 +44,5 @@ jobs:
         env:
           HOME: ${{ runner.temp }}/setup-bun
       - run: bun .dev/pr-kit/open-pr/check.ts --event "$GITHUB_EVENT_PATH"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
