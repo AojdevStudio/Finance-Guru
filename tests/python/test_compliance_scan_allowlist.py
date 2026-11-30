@@ -99,9 +99,26 @@ def test_path_only_entry_still_skips_the_path() -> None:
     assert scan.skips_literal_scan(PATH, [entry])
 
 
-def test_policy_file_is_scanned() -> None:
-    assert not scan.skips_literal_scan(scan.ALLOWLIST_FILE)
-    found = scan.scan_content_layer3_4(scan.ALLOWLIST_FILE, f'"{AWS_KEY}"', [])
+def test_scoped_entry_ignores_an_empty_match_at_line_end() -> None:
+    end = scan.PatternRule("end", re.compile("$"), "")
+    allowlist = _scoped("end", "")
+    assert _rules("demo", allowlist, [end]) == []
+
+
+def test_policy_file_is_scanned_whatever_the_allowlist_says() -> None:
+    every_path = [
+        scan.AllowlistEntry(path="*", reason="all"),
+        scan.AllowlistEntry(
+            path="*",
+            reason="all",
+            rule="aws-access-key",
+            match_sha256=frozenset({_digest(AWS_KEY)}),
+        ),
+    ]
+    assert not scan.skips_literal_scan(scan.ALLOWLIST_FILE, every_path)
+    found = scan.scan_content_layer3_4(
+        scan.ALLOWLIST_FILE, f'"{AWS_KEY}"', [], every_path
+    )
     assert [f.rule for f in found] == ["aws-access-key"]
 
 
@@ -135,13 +152,23 @@ def test_parse_allowlist_rejects_malformed_scoped_entry(scope: dict) -> None:
         scan.parse_allowlist(_policy(scope))
 
 
-def test_scoped_entry_naming_two_patterns_is_refused() -> None:
-    twins = [
-        scan.PatternRule("pii-replacements:regex:same", re.compile(p), "")
-        for p in ("one", "two")
-    ]
-    with pytest.raises(ValueError, match="names 2 patterns"):
-        scan.check_scoped_rules(_scoped(twins[0].name, "one"), twins)
+@pytest.mark.parametrize(
+    "rule", ["pii-replacements:regex:same", "pii-replacements:Demo", "no-such-rule"]
+)
+def test_scoped_entry_must_name_a_built_in_pattern(rule: str) -> None:
+    with pytest.raises(ValueError, match="built-in pattern"):
+        scan.check_scoped_rules(_scoped(rule, "one"))
+
+
+def test_scoped_entry_naming_a_built_in_pattern_is_accepted() -> None:
+    scan.check_scoped_rules(SCOPED)
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"allow": null}', '{"allow": [1]}'])
+def test_malformed_policy_shape_is_refused(repo: Path, text: str) -> None:
+    (repo / scan.ALLOWLIST_FILE).write_text(text)
+    with pytest.raises(ValueError, match="allowlist.json"):
+        scan.parse_allowlist(scan.read_policy(repo, "tree"))
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -183,6 +210,15 @@ def test_push_scan_reads_the_outgoing_commit_policy(repo: Path) -> None:
     for scope in ("push", "history"):
         with pytest.raises(ValueError, match="rule and match_sha256"):
             scan.parse_allowlist(scan.read_policy(repo, scope))
+
+
+def test_push_scan_reads_files_from_the_outgoing_commit(repo: Path) -> None:
+    (repo / "checksums.txt").write_text("committed")
+    _git(repo, "add", "checksums.txt")
+    _git(repo, "commit", "-qm", "checksums")
+    (repo / "checksums.txt").write_text("edited")
+    assert scan.file_content_for_scope("checksums.txt", "push", repo) == "committed"
+    assert scan.file_content_for_scope("checksums.txt", "tree", repo) == "edited"
 
 
 def test_malformed_policy_exits_with_scan_error(repo: Path) -> None:
