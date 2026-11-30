@@ -114,7 +114,7 @@ Some PII is deliberately committed (e.g., a golden test fixture captured from a 
 }
 ```
 
-`path` is a fnmatch glob (`tests/**/golden_*.json` works). Matching files skip ALL pattern scans. Every entry needs a reason, an approver, and a date — that's the audit trail. Don't allowlist a path unless the value being shielded is genuinely meant to stay committed; for "I'll fix it later" use the private-fixture pattern instead (see `references/test-pii-pattern.md`).
+`path` is a fnmatch glob (`tests/**/golden_*.json` works). An entry with only a path makes matching files skip ALL pattern scans. An entry that also sets `rule` (a pattern name such as `bright-data-token`) and `values` (the exact matched strings) suppresses only those matches, so every other secret and PII check still runs on the file. Prefer the scoped form for a known false positive. An entry with only one of the two, or with either set to null or empty, fails the scan. Every entry needs a reason, an approver, and a date — that's the audit trail. Don't allowlist a path unless the value being shielded is genuinely meant to stay committed; for "I'll fix it later" use the private-fixture pattern instead (see `references/test-pii-pattern.md`).
 
 ## Auto-remediation behavior (gitignore only)
 

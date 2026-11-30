@@ -70,8 +70,17 @@ class PatternRule(NamedTuple):
 
 @dataclass(frozen=True)
 class AllowlistEntry:
+    """A path glob the literal scans skip, or only listed matches of one rule there.
+
+    With ``rule`` unset the entry skips layers 3 and 4 on the whole path. With
+    ``rule`` set it suppresses only matches of that rule whose text is in
+    ``values``, so every other secret or PII on the path still reports.
+    """
+
     path: str
     reason: str
+    rule: str | None = None
+    values: frozenset[str] = frozenset()
 
 
 CRITICAL_PATTERNS: list[PatternRule] = [
@@ -401,7 +410,9 @@ def scan_history(
                 continue
             text = "\n".join(changed)
             literals = (
-                scan_content_layer3_4(path, text, pii_rules) if scan_literals else []
+                scan_content_layer3_4(path, text, pii_rules, allowlist)
+                if scan_literals
+                else []
             )
             for finding in (
                 scan_layer7_financial_figures(path, text, allowed_amounts) + literals
@@ -478,11 +489,34 @@ def load_allowlist(repo_root: Path) -> list[AllowlistEntry]:
         data = json.loads(path.read_text())
     except (json.JSONDecodeError, OSError):
         return []
-    return [
-        AllowlistEntry(path=e["path"], reason=e.get("reason", ""))
-        for e in data.get("allow", [])
-        if isinstance(e, dict) and "path" in e
-    ]
+    entries: list[AllowlistEntry] = []
+    for e in data.get("allow", []):
+        if not isinstance(e, dict) or "path" not in e:
+            continue
+        rule, values = e.get("rule"), e.get("values")
+        # Only an entry with neither key skips the whole path. Once either key is
+        # present, even as null, both must be valid, or a malformed scoped entry
+        # would fall back to a path-wide skip. Refuse it and let the scan fail closed.
+        if ("rule" in e or "values" in e) and not (
+            isinstance(rule, str)
+            and rule
+            and isinstance(values, list)
+            and values
+            and all(isinstance(v, str) for v in values)
+        ):
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: the entry for {e['path']} must set both rule "
+                "and values (a non-empty list of strings), or neither"
+            )
+        entries.append(
+            AllowlistEntry(
+                path=e["path"],
+                reason=e.get("reason", ""),
+                rule=rule,
+                values=frozenset(values or []),
+            )
+        )
+    return entries
 
 
 def load_allowed_amounts(repo_root: Path) -> frozenset[str]:
@@ -509,7 +543,20 @@ def _is_binary_or_lockfile(path: str) -> bool:
 
 
 def _is_allowlisted(path: str, allowlist: list[AllowlistEntry]) -> bool:
-    return any(fnmatch(path, entry.path) for entry in allowlist)
+    return any(entry.rule is None and fnmatch(path, entry.path) for entry in allowlist)
+
+
+def _allowed_values(
+    path: str, rule: str, allowlist: list[AllowlistEntry]
+) -> frozenset[str]:
+    """Match texts that scoped entries allow for this rule on this path."""
+    return frozenset().union(
+        *(
+            entry.values
+            for entry in allowlist
+            if entry.rule == rule and fnmatch(path, entry.path)
+        )
+    )
 
 
 def skips_literal_scan(
@@ -527,14 +574,19 @@ def scan_content_layer3_4(
     path: str,
     text: str,
     pii_rules: list[PatternRule],
+    allowlist: list[AllowlistEntry] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     lines = text.splitlines()
 
     def search(rules: list[PatternRule], severity: Severity, layer: str) -> None:
         for rule_name, pattern, hint in rules:
+            allowed = _allowed_values(path, rule_name, allowlist or [])
             for lineno, line in enumerate(lines, 1):
-                m = pattern.search(line)
+                m = next(
+                    (m for m in pattern.finditer(line) if m.group(0) not in allowed),
+                    None,
+                )
                 if m:
                     findings.append(
                         Finding(
@@ -950,7 +1002,7 @@ def main() -> int:
         findings.extend(scan_layer7_financial_figures(path, text, allowed_amounts))
         if skips_literal_scan(path, allowlist):
             continue
-        findings.extend(scan_content_layer3_4(path, text, pii_rules))
+        findings.extend(scan_content_layer3_4(path, text, pii_rules, allowlist))
 
     if args.scope == "history":
         findings.extend(scan_history(repo_root, allowed_amounts, pii_rules))
