@@ -246,3 +246,36 @@ def test_malformed_policy_exits_with_scan_error(repo: Path) -> None:
     )
     assert res.returncode == 2
     assert "rule and match_sha256" in res.stderr
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"path": "LEAKED-PATH", "LEAKED-KEY": "x"},
+        {"path": "LEAKED-PATH", "rule": "bright-data-token"},
+    ],
+)
+def test_policy_errors_name_the_index_not_the_entry_text(entry: dict) -> None:
+    with pytest.raises(ValueError, match=r"allow\[0\]") as caught:
+        scan.parse_allowlist({"allow": [entry]})
+    assert "LEAKED" not in str(caught.value)
+
+
+def test_scoped_rule_error_names_the_index_not_the_path() -> None:
+    allowlist = [
+        scan.AllowlistEntry(
+            path="LEAKED-PATH",
+            reason="r",
+            rule="no-such-rule",
+            match_sha256=frozenset({_digest(PINNED)}),
+        )
+    ]
+    with pytest.raises(ValueError, match=r"allow\[0\]") as caught:
+        scan.check_scoped_rules(allowlist)
+    assert "LEAKED" not in str(caught.value)
+
+
+def test_unreadable_tree_policy_is_a_scan_error(repo: Path) -> None:
+    (repo / scan.ALLOWLIST_FILE).mkdir()
+    with pytest.raises(ValueError, match="allowlist.json"):
+        scan.read_policy(repo, "tree")

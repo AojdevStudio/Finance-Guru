@@ -510,19 +510,26 @@ def read_policy(repo_root: Path, scope: str) -> dict:
         path = repo_root / ALLOWLIST_FILE
         if not path.exists():
             return {}
-        text = path.read_text()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: cannot read it ({type(exc).__name__})"
+            ) from exc
     else:
         spec = f":{ALLOWLIST_FILE}" if scope == "staged" else f"HEAD:{ALLOWLIST_FILE}"
         res = subprocess.run(
             ["git", "show", spec],
             cwd=repo_root,
             capture_output=True,
-            text=True,
             check=False,
         )
         if res.returncode != 0:
             return {}
-        text = res.stdout
+        try:
+            text = res.stdout.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{ALLOWLIST_FILE}: it is not UTF-8") from exc
     try:
         policy = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -547,14 +554,16 @@ def parse_allowlist(policy: dict) -> list[AllowlistEntry]:
             f"{ALLOWLIST_FILE}: allow must be a list of objects, each with a path"
         )
     entries: list[AllowlistEntry] = []
-    for e in allow:
+    # Errors name the entry by its index. Its path and keys could hold text
+    # pasted by mistake, and stderr goes to logs before any redaction runs.
+    for i, e in enumerate(allow):
         # A misspelled scope key would otherwise read as a path-only entry and
         # skip the whole path.
         unknown = sorted(set(e) - ENTRY_KEYS)
         if unknown:
             raise ValueError(
-                f"{ALLOWLIST_FILE}: the entry for {e['path']} has unknown keys: "
-                + ", ".join(unknown)
+                f"{ALLOWLIST_FILE}: allow[{i}] has unknown keys. The allowed keys "
+                "are " + ", ".join(sorted(ENTRY_KEYS - {"values"}))
             )
         rule, digests = e.get("rule"), e.get("match_sha256")
         # Only an entry with none of these keys skips the whole path. Once one is
@@ -570,7 +579,7 @@ def parse_allowlist(policy: dict) -> list[AllowlistEntry]:
             and all(isinstance(d, str) and _DIGEST.fullmatch(d) for d in digests)
         ):
             raise ValueError(
-                f"{ALLOWLIST_FILE}: the entry for {e['path']} must set both rule "
+                f"{ALLOWLIST_FILE}: allow[{i}] must set both rule "
                 "and match_sha256 (a non-empty list of 32-hex match digests), or "
                 "neither"
             )
@@ -596,11 +605,10 @@ def check_scoped_rules(allowlist: list[AllowlistEntry]) -> None:
     one name. Built-in names are unique and public. Use a path-only entry for
     a pii-replacements match.
     """
-    for entry in allowlist:
+    for i, entry in enumerate(allowlist):
         if entry.rule is not None and entry.rule not in BUILT_IN_RULES:
             raise ValueError(
-                f"{ALLOWLIST_FILE}: the entry for {entry.path} must name a built-in "
-                "pattern as its rule"
+                f"{ALLOWLIST_FILE}: allow[{i}] must name a built-in pattern as its rule"
             )
 
 
