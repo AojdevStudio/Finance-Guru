@@ -1,5 +1,5 @@
 {
-  "_comment": "Known-accepted PII exceptions. Reserve for cases where the value is legitimately committed (e.g., a golden test fixture captured from real production). Every entry needs a reason and approval trail. An entry with only a path suppresses the secret and PII pattern scans (layers 3 and 4) on the matching path. Layer 7 still runs. An entry that also sets rule and values suppresses only those exact matches of that rule, so prefer it for a known false positive.",
+  "_comment": "Known-accepted PII exceptions. Reserve for cases where the value is legitimately committed (e.g., a golden test fixture captured from real production). Every entry needs a reason and approval trail. An entry with only a path suppresses the secret and PII pattern scans (layers 3 and 4) on the matching path. Layer 7 still runs. An entry that also sets rule and match_sha256 (the first 32 hex characters of the SHA-256 of each exact match) suppresses only those matches of that rule. Use it only for a public false positive. Never put the matched text here: this file is scanned too.",
   "allow": [
     {
       "path": "tests/python/fixtures/fidelity_history_golden_expected.json",
@@ -9,13 +9,13 @@
     },
     {
       "path": "tests/python/test_margin_metrics.py",
-      "reason": "Synthetic test fixture filenames (Balances_for_Account_Z123) \u2014 Z123 is a fake account label, not real account data",
+      "reason": "Synthetic test fixture filenames use a fake account label (Z plus three digits), not real account data",
       "approved_by": "ossie",
       "date": "2026-06-24"
     },
     {
       "path": ".claude/skills/PortfolioSyncing/workflows/IngestPositions.md",
-      "reason": "Illustrative example dates (Portfolio_Positions_Mar-06-2026.csv) in workflow documentation; not real account data",
+      "reason": "Illustrative example dates in Portfolio_Positions export filenames in workflow documentation; not real account data",
       "approved_by": "ossie",
       "date": "2026-06-24"
     }

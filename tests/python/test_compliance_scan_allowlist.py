@@ -1,12 +1,17 @@
 """Tests for compliance-scan allowlist scoping in layers 3 and 4.
 
 An allowlist entry with only a path skips every literal scan on that path. An
-entry that also names a rule and values suppresses only those exact matches,
-so any other secret or PII on the same path still fails the push.
+entry that also names a rule and match digests suppresses only those exact
+matches, so any other secret or PII on the same path still fails the push. The
+policy file stores digests, never the matched text, and is itself scanned.
 """
 
+import hashlib
 import importlib.util
 import json
+import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,34 +37,57 @@ PINNED = "a" * 64
 OTHER_HEX = "b" * 64
 AWS_KEY = "AKIA" + "Q" * 16
 
-SCOPED = [
-    scan.AllowlistEntry(
-        path=PATH,
-        reason="release digests",
-        rule="bright-data-token",
-        values=frozenset({PINNED}),
-    )
-]
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
-def _rules(text: str, allowlist: list) -> list[str]:
-    return [f.rule for f in scan.scan_content_layer3_4(PATH, text, [], allowlist)]
+def _scoped(rule: str, *matches: str) -> list:
+    return [
+        scan.AllowlistEntry(
+            path=PATH,
+            reason="release digests",
+            rule=rule,
+            match_sha256=frozenset(_digest(m) for m in matches),
+        )
+    ]
 
 
-def test_scoped_entry_suppresses_only_listed_value() -> None:
+SCOPED = _scoped("bright-data-token", PINNED)
+VALID = {"rule": "bright-data-token", "match_sha256": [_digest(PINNED)]}
+
+
+def _rules(text: str, allowlist: list, pii_rules: list | None = None) -> list[str]:
+    return [
+        f.rule
+        for f in scan.scan_content_layer3_4(PATH, text, pii_rules or [], allowlist)
+    ]
+
+
+def _policy(scope: dict) -> dict:
+    return {"allow": [{"path": PATH, "reason": "r", **scope}]}
+
+
+def test_scoped_entry_suppresses_only_listed_match() -> None:
     assert _rules(f'"linux-x64": "{PINNED}",', SCOPED) == []
 
 
-def test_scoped_entry_still_flags_unlisted_value_on_same_path() -> None:
+def test_scoped_entry_still_flags_unlisted_match_on_same_path() -> None:
     assert _rules(f'token = "{OTHER_HEX}"', SCOPED) == ["bright-data-token"]
 
 
-def test_scoped_entry_still_flags_unlisted_value_beside_listed_one() -> None:
+def test_scoped_entry_still_flags_unlisted_match_beside_listed_one() -> None:
     assert _rules(f'"{PINNED}", "{OTHER_HEX}"', SCOPED) == ["bright-data-token"]
 
 
 def test_scoped_entry_still_flags_other_rules_on_same_path() -> None:
     assert _rules(f'key = "{AWS_KEY}"', SCOPED) == ["aws-access-key"]
+
+
+def test_scoped_entry_still_flags_match_overlapping_a_listed_one() -> None:
+    names = scan.PatternRule("names", re.compile(r"\b[A-Z][a-z]+ [A-Z][a-z]+\b"), "")
+    allowlist = _scoped("names", "Alice Smith")
+    assert _rules("Alice Smith Jones", allowlist, [names]) == ["names"]
 
 
 def test_scoped_entry_does_not_skip_the_path() -> None:
@@ -71,14 +99,19 @@ def test_path_only_entry_still_skips_the_path() -> None:
     assert scan.skips_literal_scan(PATH, [entry])
 
 
-def test_load_allowlist_reads_rule_and_values(tmp_path: Path) -> None:
-    allowlist = tmp_path / scan.ALLOWLIST_FILE
-    allowlist.parent.mkdir(parents=True)
-    entry = {"path": PATH, "reason": "r", "rule": "bright-data-token"}
-    allowlist.write_text(json.dumps({"allow": [{**entry, "values": [PINNED]}]}))
-    assert scan.load_allowlist(tmp_path) == [
+def test_policy_file_is_scanned() -> None:
+    assert not scan.skips_literal_scan(scan.ALLOWLIST_FILE)
+    found = scan.scan_content_layer3_4(scan.ALLOWLIST_FILE, f'"{AWS_KEY}"', [])
+    assert [f.rule for f in found] == ["aws-access-key"]
+
+
+def test_parse_allowlist_reads_rule_and_digests() -> None:
+    assert scan.parse_allowlist(_policy(VALID)) == [
         scan.AllowlistEntry(
-            path=PATH, reason="r", rule="bright-data-token", values=frozenset({PINNED})
+            path=PATH,
+            reason="r",
+            rule="bright-data-token",
+            match_sha256=frozenset({_digest(PINNED)}),
         )
     ]
 
@@ -86,20 +119,82 @@ def test_load_allowlist_reads_rule_and_values(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "scope",
     [
-        {"values": [PINNED]},
-        {"rule": None, "values": [PINNED]},
+        {"match_sha256": [_digest(PINNED)]},
+        {"rule": None, "match_sha256": [_digest(PINNED)]},
         {"rule": "aws-access-key"},
-        {"values": None},
-        {"rule": None, "values": None},
-        {"rule": "", "values": [PINNED]},
-        {"rule": "bright-data-token", "values": [7]},
+        {"match_sha256": None},
+        {"rule": None, "match_sha256": None},
+        {"rule": "", "match_sha256": [_digest(PINNED)]},
+        {"rule": "bright-data-token", "match_sha256": [7]},
+        {"rule": "bright-data-token", "match_sha256": [PINNED]},
+        {"rule": "bright-data-token", "values": [PINNED]},
     ],
 )
-def test_load_allowlist_rejects_half_scoped_entry(tmp_path: Path, scope: dict) -> None:
-    allowlist = tmp_path / scan.ALLOWLIST_FILE
-    allowlist.parent.mkdir(parents=True)
-    allowlist.write_text(
-        json.dumps({"allow": [{"path": PATH, "reason": "r", **scope}]})
+def test_parse_allowlist_rejects_malformed_scoped_entry(scope: dict) -> None:
+    with pytest.raises(ValueError, match="rule and match_sha256"):
+        scan.parse_allowlist(_policy(scope))
+
+
+def test_scoped_entry_naming_two_patterns_is_refused() -> None:
+    twins = [
+        scan.PatternRule("pii-replacements:regex:same", re.compile(p), "")
+        for p in ("one", "two")
+    ]
+    with pytest.raises(ValueError, match="names 2 patterns"):
+        scan.check_scoped_rules(_scoped(twins[0].name, "one"), twins)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # A git hook exports GIT_DIR and GIT_INDEX_FILE. Left set, every git call
+    # here would act on the repository running the hook, not on tmp_path.
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "t@example.invalid")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / scan.ALLOWLIST_FILE).parent.mkdir(parents=True)
+    return tmp_path
+
+
+def _write_policy(repo: Path, scope: dict) -> None:
+    (repo / scan.ALLOWLIST_FILE).write_text(json.dumps(_policy(scope)))
+
+
+def test_staged_scan_reads_the_indexed_policy(repo: Path) -> None:
+    _write_policy(repo, {"rule": "bright-data-token", "values": [PINNED]})
+    _git(repo, "add", scan.ALLOWLIST_FILE)
+    _write_policy(repo, VALID)
+    with pytest.raises(ValueError, match="rule and match_sha256"):
+        scan.parse_allowlist(scan.read_policy(repo, "staged"))
+    assert scan.parse_allowlist(scan.read_policy(repo, "tree"))
+
+
+def test_push_scan_reads_the_outgoing_commit_policy(repo: Path) -> None:
+    _write_policy(repo, {"rule": "bright-data-token", "values": [PINNED]})
+    _git(repo, "add", scan.ALLOWLIST_FILE)
+    _git(repo, "commit", "-qm", "policy")
+    _write_policy(repo, VALID)
+    _git(repo, "add", scan.ALLOWLIST_FILE)
+    for scope in ("push", "history"):
+        with pytest.raises(ValueError, match="rule and match_sha256"):
+            scan.parse_allowlist(scan.read_policy(repo, scope))
+
+
+def test_malformed_policy_exits_with_scan_error(repo: Path) -> None:
+    (repo / "scripts" / "qa").mkdir(parents=True)
+    (repo / "scripts" / "qa" / "pii-replacements.txt").write_text("")
+    _write_policy(repo, {"rule": "bright-data-token", "values": [PINNED]})
+    res = subprocess.run(
+        [sys.executable, str(_SCAN_PATH), "--scope", "tree", "--skip-existing-tests"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    with pytest.raises(ValueError, match="rule and values"):
-        scan.load_allowlist(tmp_path)
+    assert res.returncode == 2
+    assert "rule and match_sha256" in res.stderr
