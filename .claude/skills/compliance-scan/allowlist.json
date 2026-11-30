@@ -1,5 +1,5 @@
 {
-  "_comment": "Known-accepted PII exceptions. Reserve for cases where the value is legitimately committed (e.g., a golden test fixture captured from real production). Every entry needs a reason and approval trail. An entry with only a path suppresses ALL pattern scans on the matching path. An entry that also sets rule and values suppresses only those exact matches of that rule, so prefer it for a known false positive.",
+  "_comment": "Known-accepted PII exceptions. Reserve for cases where the value is legitimately committed (e.g., a golden test fixture captured from real production). Every entry needs a reason and approval trail. An entry with only a path suppresses the secret and PII pattern scans (layers 3 and 4) on the matching path. Layer 7 still runs. An entry that also sets rule and values suppresses only those exact matches of that rule, so prefer it for a known false positive.",
   "allow": [
     {
       "path": "tests/python/fixtures/fidelity_history_golden_expected.json",
