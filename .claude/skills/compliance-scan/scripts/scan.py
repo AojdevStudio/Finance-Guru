@@ -18,6 +18,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -70,8 +71,30 @@ class PatternRule(NamedTuple):
 
 @dataclass(frozen=True)
 class AllowlistEntry:
+    """A path glob the literal scans skip, or only listed matches of one rule there.
+
+    With ``rule`` unset the entry skips layers 3 and 4 on the whole path. With
+    ``rule`` set it suppresses only matches of that rule whose digest (see
+    ``match_digest``) is in ``match_sha256``, so every other secret or PII on the
+    path still reports. The policy file holds digests, never the matched text.
+    """
+
     path: str
     reason: str
+    rule: str | None = None
+    match_sha256: frozenset[str] = frozenset()
+
+
+def match_digest(text: str) -> str:
+    """First 32 hex characters of the SHA-256 of a match.
+
+    Half a digest keeps the policy file clear of the 64-hex token pattern, and
+    128 bits still names one match.
+    """
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+_DIGEST = re.compile(r"[0-9a-f]{32}")
 
 
 CRITICAL_PATTERNS: list[PatternRule] = [
@@ -370,6 +393,7 @@ def scan_history(
     repo_root: Path,
     allowed_amounts: frozenset[str],
     pii_rules: list[PatternRule],
+    allowlist: list[AllowlistEntry],
 ) -> list[Finding]:
     """Scan every commit being pushed, not just the resulting file content.
 
@@ -379,7 +403,6 @@ def scan_history(
     loudly as the one that added it.
     """
     upstream = push_baseline(repo_root)
-    allowlist = load_allowlist(repo_root)
 
     findings: list[Finding] = []
     for sha in run_git(["rev-list", f"{upstream}..HEAD"], repo_root).splitlines():
@@ -401,7 +424,9 @@ def scan_history(
                 continue
             text = "\n".join(changed)
             literals = (
-                scan_content_layer3_4(path, text, pii_rules) if scan_literals else []
+                scan_content_layer3_4(path, text, pii_rules, allowlist)
+                if scan_literals
+                else []
             )
             for finding in (
                 scan_layer7_financial_figures(path, text, allowed_amounts) + literals
@@ -431,10 +456,15 @@ def untracked_files(repo_root: Path) -> list[str]:
 
 
 def file_content_for_scope(path: str, scope: str, repo_root: Path) -> str | None:
-    """Return file text. For staged scope, read the staged blob (not the worktree)."""
-    if scope == "staged":
+    """Return file text from the snapshot the scope scans.
+
+    The staged scope reads the index and the push scope reads HEAD, the same
+    snapshots ``read_policy`` reads, so the policy and the files always match.
+    """
+    if scope in ("staged", "push"):
+        spec = f":{path}" if scope == "staged" else f"HEAD:{path}"
         out = subprocess.run(
-            ["git", "show", f":{path}"],
+            ["git", "show", spec],
             cwd=repo_root,
             capture_output=True,
             check=False,
@@ -469,32 +499,125 @@ LOCKFILE_NAME_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-def load_allowlist(repo_root: Path) -> list[AllowlistEntry]:
+def read_policy(repo_root: Path, scope: str) -> dict:
+    """Return the allowlist policy of the snapshot this scope scans, or {}.
+
+    The staged scan reads the index and the push and history scans read the
+    outgoing commit, so an unstaged or uncommitted edit to the policy cannot
+    pass content it does not ship with. The tree scan reads the working tree.
+    """
+    if scope == "tree":
+        path = repo_root / ALLOWLIST_FILE
+        if not path.exists():
+            return {}
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: cannot read it ({type(exc).__name__})"
+            ) from exc
+    else:
+        spec = f":{ALLOWLIST_FILE}" if scope == "staged" else f"HEAD:{ALLOWLIST_FILE}"
+        res = subprocess.run(
+            ["git", "show", spec],
+            cwd=repo_root,
+            capture_output=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            return {}
+        try:
+            text = res.stdout.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{ALLOWLIST_FILE}: it is not UTF-8") from exc
+    try:
+        policy = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{ALLOWLIST_FILE}: invalid JSON ({exc})") from exc
+    if not isinstance(policy, dict):
+        raise ValueError(f"{ALLOWLIST_FILE}: the top level must be an object")
+    return policy
+
+
+ENTRY_KEYS = frozenset(
+    {"path", "reason", "approved_by", "date", "rule", "match_sha256", "values"}
+)
+
+
+def parse_allowlist(policy: dict) -> list[AllowlistEntry]:
     """Return the allowlisted path globs and their reasons, or []."""
-    path = repo_root / ALLOWLIST_FILE
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text())
-    except (json.JSONDecodeError, OSError):
-        return []
-    return [
-        AllowlistEntry(path=e["path"], reason=e.get("reason", ""))
-        for e in data.get("allow", [])
-        if isinstance(e, dict) and "path" in e
-    ]
+    allow = policy.get("allow", [])
+    if not isinstance(allow, list) or not all(
+        isinstance(e, dict) and isinstance(e.get("path"), str) for e in allow
+    ):
+        raise ValueError(
+            f"{ALLOWLIST_FILE}: allow must be a list of objects, each with a path"
+        )
+    entries: list[AllowlistEntry] = []
+    # Errors name the entry by its index. Its path and keys could hold text
+    # pasted by mistake, and stderr goes to logs before any redaction runs.
+    for i, e in enumerate(allow):
+        # A misspelled scope key would otherwise read as a path-only entry and
+        # skip the whole path.
+        unknown = sorted(set(e) - ENTRY_KEYS)
+        if unknown:
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: allow[{i}] has unknown keys. The allowed keys "
+                "are " + ", ".join(sorted(ENTRY_KEYS - {"values"}))
+            )
+        rule, digests = e.get("rule"), e.get("match_sha256")
+        # Only an entry with none of these keys skips the whole path. Once one is
+        # present, even as null, the scoped form must be valid, or a malformed
+        # scoped entry would fall back to a path-wide skip. Refuse it and let the
+        # scan fail closed. Raw "values" are refused so no secret lands here.
+        if any(k in e for k in ("rule", "match_sha256", "values")) and not (
+            isinstance(rule, str)
+            and rule
+            and "values" not in e
+            and isinstance(digests, list)
+            and digests
+            and all(isinstance(d, str) and _DIGEST.fullmatch(d) for d in digests)
+        ):
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: allow[{i}] must set both rule "
+                "and match_sha256 (a non-empty list of 32-hex match digests), or "
+                "neither"
+            )
+        entries.append(
+            AllowlistEntry(
+                path=e["path"],
+                reason=e.get("reason", ""),
+                rule=rule,
+                match_sha256=frozenset(digests or []),
+            )
+        )
+    return entries
 
 
-def load_allowed_amounts(repo_root: Path) -> frozenset[str]:
+BUILT_IN_RULES = frozenset(r.name for r in CRITICAL_PATTERNS + HIGH_PATTERNS)
+
+
+def check_scoped_rules(allowlist: list[AllowlistEntry]) -> None:
+    """Refuse a scoped entry whose rule is not one built-in pattern.
+
+    A pii-replacements rule name holds the first 32 characters of its private
+    pattern, so naming it would publish that text, and two patterns can share
+    one name. Built-in names are unique and public. Use a path-only entry for
+    a pii-replacements match.
+    """
+    for i, entry in enumerate(allowlist):
+        if entry.rule is not None and entry.rule not in BUILT_IN_RULES:
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: allow[{i}] must name a built-in pattern as its rule"
+            )
+
+
+def load_allowed_amounts(policy: dict) -> frozenset[str]:
     """Return currency amounts layer 7 ignores (public reference data)."""
-    path = repo_root / ALLOWLIST_FILE
-    if not path.exists():
-        return frozenset()
-    try:
-        data = json.loads(path.read_text())
-    except (json.JSONDecodeError, OSError):
-        return frozenset()
-    return frozenset(str(a) for a in data.get("allowed_amounts", []))
+    amounts = policy.get("allowed_amounts", [])
+    if not isinstance(amounts, list) or not all(isinstance(a, str) for a in amounts):
+        raise ValueError(f"{ALLOWLIST_FILE}: allowed_amounts must be a list of strings")
+    return frozenset(amounts)
 
 
 def _is_scanner_self(path: str) -> bool:
@@ -509,13 +632,46 @@ def _is_binary_or_lockfile(path: str) -> bool:
 
 
 def _is_allowlisted(path: str, allowlist: list[AllowlistEntry]) -> bool:
-    return any(fnmatch(path, entry.path) for entry in allowlist)
+    return any(entry.rule is None and fnmatch(path, entry.path) for entry in allowlist)
+
+
+def _allowed_digests(
+    path: str, rule: str, allowlist: list[AllowlistEntry]
+) -> frozenset[str]:
+    """Match digests that scoped entries allow for this rule on this path."""
+    return frozenset().union(
+        *(
+            entry.match_sha256
+            for entry in allowlist
+            if entry.rule == rule and fnmatch(path, entry.path)
+        )
+    )
+
+
+def _first_unlisted_match(
+    pattern: re.Pattern[str], line: str, allowed: frozenset[str]
+) -> re.Match[str] | None:
+    """First match not allowed, also among matches overlapping an allowed one."""
+    pos = 0
+    # search() clamps a position past the end, so stop there or an allowed
+    # empty match at the line end would repeat forever.
+    while pos <= len(line) and (m := pattern.search(line, pos)) is not None:
+        if not allowed or match_digest(m.group(0)) not in allowed:
+            return m
+        pos = m.start() + 1
+    return None
 
 
 def skips_literal_scan(
     path: str, allowlist: list[AllowlistEntry] | None = None
 ) -> bool:
-    """Layers 3 and 4 (secrets and PII literals) skip this path."""
+    """Layers 3 and 4 (secrets and PII literals) skip this path.
+
+    They never skip the policy file, whatever it allows, so an exception cannot
+    carry a secret into the repository.
+    """
+    if path == ALLOWLIST_FILE:
+        return False
     return (
         _is_scanner_self(path)
         or _is_binary_or_lockfile(path)
@@ -527,14 +683,20 @@ def scan_content_layer3_4(
     path: str,
     text: str,
     pii_rules: list[PatternRule],
+    allowlist: list[AllowlistEntry] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     lines = text.splitlines()
 
     def search(rules: list[PatternRule], severity: Severity, layer: str) -> None:
         for rule_name, pattern, hint in rules:
+            allowed = (
+                frozenset()
+                if path == ALLOWLIST_FILE
+                else _allowed_digests(path, rule_name, allowlist or [])
+            )
             for lineno, line in enumerate(lines, 1):
-                m = pattern.search(line)
+                m = _first_unlisted_match(pattern, line, allowed)
                 if m:
                     findings.append(
                         Finding(
@@ -929,8 +1091,14 @@ def main() -> int:
 
     repo_root = repo_root_or_die()
     pii_rules = load_pii_replacement_patterns(repo_root)
-    allowed_amounts = load_allowed_amounts(repo_root)
-    allowlist = load_allowlist(repo_root)
+    try:
+        policy = read_policy(repo_root, args.scope)
+        allowlist = parse_allowlist(policy)
+        check_scoped_rules(allowlist)
+        allowed_amounts = load_allowed_amounts(policy)
+    except ValueError as exc:
+        print(f"compliance-scan: ERROR — {exc}", file=sys.stderr)
+        return 2
 
     if args.scope == "staged":
         files = staged_files(repo_root)
@@ -950,10 +1118,10 @@ def main() -> int:
         findings.extend(scan_layer7_financial_figures(path, text, allowed_amounts))
         if skips_literal_scan(path, allowlist):
             continue
-        findings.extend(scan_content_layer3_4(path, text, pii_rules))
+        findings.extend(scan_content_layer3_4(path, text, pii_rules, allowlist))
 
     if args.scope == "history":
-        findings.extend(scan_history(repo_root, allowed_amounts, pii_rules))
+        findings.extend(scan_history(repo_root, allowed_amounts, pii_rules, allowlist))
 
     if args.scope == "tree":
         findings.extend(scan_layer5_untracked(repo_root))
