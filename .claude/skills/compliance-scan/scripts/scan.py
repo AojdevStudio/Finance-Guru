@@ -532,6 +532,11 @@ def read_policy(repo_root: Path, scope: str) -> dict:
     return policy
 
 
+ENTRY_KEYS = frozenset(
+    {"path", "reason", "approved_by", "date", "rule", "match_sha256", "values"}
+)
+
+
 def parse_allowlist(policy: dict) -> list[AllowlistEntry]:
     """Return the allowlisted path globs and their reasons, or []."""
     allow = policy.get("allow", [])
@@ -543,6 +548,14 @@ def parse_allowlist(policy: dict) -> list[AllowlistEntry]:
         )
     entries: list[AllowlistEntry] = []
     for e in allow:
+        # A misspelled scope key would otherwise read as a path-only entry and
+        # skip the whole path.
+        unknown = sorted(set(e) - ENTRY_KEYS)
+        if unknown:
+            raise ValueError(
+                f"{ALLOWLIST_FILE}: the entry for {e['path']} has unknown keys: "
+                + ", ".join(unknown)
+            )
         rule, digests = e.get("rule"), e.get("match_sha256")
         # Only an entry with none of these keys skips the whole path. Once one is
         # present, even as null, the scoped form must be valid, or a malformed
@@ -594,9 +607,9 @@ def check_scoped_rules(allowlist: list[AllowlistEntry]) -> None:
 def load_allowed_amounts(policy: dict) -> frozenset[str]:
     """Return currency amounts layer 7 ignores (public reference data)."""
     amounts = policy.get("allowed_amounts", [])
-    if not isinstance(amounts, list):
-        raise ValueError(f"{ALLOWLIST_FILE}: allowed_amounts must be a list")
-    return frozenset(str(a) for a in amounts)
+    if not isinstance(amounts, list) or not all(isinstance(a, str) for a in amounts):
+        raise ValueError(f"{ALLOWLIST_FILE}: allowed_amounts must be a list of strings")
+    return frozenset(amounts)
 
 
 def _is_scanner_self(path: str) -> bool:

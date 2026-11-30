@@ -164,11 +164,23 @@ def test_scoped_entry_naming_a_built_in_pattern_is_accepted() -> None:
     scan.check_scoped_rules(SCOPED)
 
 
-@pytest.mark.parametrize("text", ["{", "[]", '{"allow": null}', '{"allow": [1]}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{",
+        "[]",
+        '{"allow": null}',
+        '{"allow": [1]}',
+        '{"allow": [{"path": "a", "rules": "x", "match_sha256s": []}]}',
+        '{"allowed_amounts": [{}]}',
+    ],
+)
 def test_malformed_policy_shape_is_refused(repo: Path, text: str) -> None:
     (repo / scan.ALLOWLIST_FILE).write_text(text)
     with pytest.raises(ValueError, match="allowlist.json"):
-        scan.parse_allowlist(scan.read_policy(repo, "tree"))
+        policy = scan.read_policy(repo, "tree")
+        scan.parse_allowlist(policy)
+        scan.load_allowed_amounts(policy)
 
 
 def _git(repo: Path, *args: str) -> None:
