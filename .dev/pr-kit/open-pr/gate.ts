@@ -6,7 +6,7 @@
  * - merge: the PR body must pass, and the review bot must have passed the exact head
  *   (land-pr/merge.ts). A repo with the pass signal off on purpose needs a clean merge state,
  *   every check on the head green, and a blast radius of medium or lower instead. When the
- *   Flow section names models, a green pr-kit run on the head must have checked those models.
+ *   head commit lists Flow models, a green pr-kit run on that head must have run them.
  *
  * - graphql: a PR create, update, or merge through `gh api graphql` is refused, and so
  *   is any GraphQL call whose query this gate cannot read.
@@ -26,7 +26,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { checkPullRequest, FLOW_NOTE, FLOW_STEP, flowDigest, formatViolations, titleViolation, type FlowModel, type PullRequest } from "./contract";
+import { checkPullRequest, FLOW_LIST, FLOW_STEP, formatViolations, titleViolation, type PullRequest } from "./contract";
 import { atSource, findPrCommands, graphqlRisk, type BodySource, type FieldValue, type HeadMatch, type PrCommand } from "./command";
 import { agentRisk, botExempt, CODERABBIT_CHECK, decideMerge, PASS_SIGNAL, PR_CHECK, pullfrogOff, reviewBotOf, type CheckRun, type Evidence, type Review, type Status, type Thread } from "../land-pr/merge";
 
@@ -98,6 +98,7 @@ const ALONE =
 const LOST = "the command changes directory in a way this gate cannot follow (pushd, popd, source, eval, a cd after a prefix word or inside braces, or a cd that CDPATH can redirect), so a relative path can name another file. Use an absolute path, or cd to a literal path that starts with / or ./.";
 const DRIFT = {
   repo: "gh takes this merge's repo or PR from the current directory, and a word before gh or a directory change this gate cannot follow can make that differ from what this gate checks. Name the PR with its number and -R owner/name, or its github.com URL.",
+  "repo-flag": "gh reads this -R value as no repository, or this gate cannot be sure it reads it as gh does, so it cannot tell which repo the merge reaches. Write -R owner/name, HOST/owner/name, or a repository URL such as https://github.com/owner/name.",
   host: "the command can change the host or config gh uses (GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, HOME, or a variable it computes), so gh can merge somewhere this gate does not check. Leave them unset in a merge command, or name the PR by its github.com URL.",
 };
 const NO_BODY = "the command sets no body. Write the body with the open-pr skill and pass it with --body-file.";
@@ -249,13 +250,16 @@ interface RestPull {
   draft: boolean;
   headSha: string;
   baseRepo: string;
+  /** The branch the PR merges into. */
+  baseRef: string;
   /** A fork or Dependabot PR, which the pr-kit job skips, as its `if:` says. A deleted fork has no head repo. */
   skippedByCi: boolean;
 }
 
 function parsePull(x: unknown): RestPull {
   const head = field(x, "head", isObj, "a PR");
-  const baseRepo = field(field(field(x, "base", isObj, "a PR"), "repo", isObj, "a PR base"), "full_name", isStr, "a PR base repo");
+  const base = field(x, "base", isObj, "a PR");
+  const baseRepo = field(field(base, "repo", isObj, "a PR base"), "full_name", isStr, "a PR base repo");
   const headRepo = optional(head, "repo", isObjOrNull);
   const author = isObj(x) ? optional(x, "user", isObjOrNull) : undefined;
   return {
@@ -265,6 +269,7 @@ function parsePull(x: unknown): RestPull {
     draft: field(x, "draft", isBool, "a PR"),
     headSha: field(head, "sha", isStr, "a PR head"),
     baseRepo,
+    baseRef: field(base, "ref", isStr, "a PR base"),
     skippedByCi: headRepo === null || (headRepo !== undefined && optional(headRepo, "full_name", isStr) !== baseRepo) || (author != null && optional(author, "login", isStr) === "dependabot[bot]"),
   };
 }
@@ -386,32 +391,45 @@ function checksFor(repo: string, pull: RestPull, firstRating: string, cwd: strin
   return { bot: "none", mergeState: field(fresh, "mergeable_state", isStr, "a PR"), runs: runList, statuses, blastRadius: rating };
 }
 
-/** The workflow whose pull_request_target run checks the body and runs the Flow models. */
+/** The workflow whose pull_request_target run checks the body and runs the listed Flow models. */
 const PR_KIT_WORKFLOW = ".github/workflows/pr-kit.yml";
 
-/** The digest of the models a PR body's Flow names, or "none" when it names none. */
-function flowOf(pr: PullRequest): string {
-  const verdict = checkPullRequest(pr);
-  return verdict.ok && verdict.flow.kind === "models" ? flowDigest(verdict.flow.models) : "none";
-}
-
-/** The Flow proof was checked against the gate's first read of the PR. A Flow edited since then has no proof yet. */
-function sameFlow(first: RestPull, now: RestPull): void {
-  if (flowOf({ body: now.body ?? "" }) !== flowOf({ body: first.body ?? "" })) {
-    throw new Refusal(`the PR's Flow section changed while the gate read it. Its new models have no green ${PR_CHECK} run yet. Wait for that run, then merge.`);
+/**
+ * Whether a commit carries the model list. GitHub answers 404 both for a missing file and for a commit it
+ * cannot read, so a 404 counts as no list only once the commit itself reads.
+ */
+function listsModels(repo: string, sha: string, cwd: string): boolean {
+  try {
+    ghJson(`repos/${repo}/contents/${FLOW_LIST}?ref=${sha}`, cwd);
+    return true;
+  } catch (e) {
+    if (!(e instanceof Refusal && e.message.includes("(HTTP 404)"))) throw e;
   }
+  ghJson(`repos/${repo}/git/commits/${sha}`, cwd);
+  return false;
 }
 
 /**
- * Refuses a merge whose Flow section names models unless a green pr-kit run on the head checked those
- * exact models. A body edit keeps the head, so without this the green run of an earlier Flow would vouch
- * for new paths. A check-run's publisher sets its details URL, so the run counts only when GitHub lists
- * it as a job of a pr-kit.yml run on pull_request_target for this head. That job must have the FLOW_STEP
- * step, which only v116 and later templates name, so its checker suspended workflow commands and no PR
- * text wrote its notes. Then it must carry the FLOW_NOTE annotation with the current Flow's digest.
+ * Refuses a head behind its base branch when either side lists models. CI ran the models on the head alone,
+ * so a merge that also brings in newer base commits makes files, or a list, that no run checked.
  */
-function checkFlowRun(repo: string, pull: RestPull, models: FlowModel[], cwd: string): void {
-  const want = flowDigest(models);
+function checkUpToDate(repo: string, pull: RestPull, headLists: boolean, cwd: string): void {
+  const compare = ghJson(`repos/${repo}/compare/${encodeURIComponent(pull.baseRef)}...${pull.headSha}?per_page=1`, cwd);
+  const behind = field(compare, "behind_by", isNum, "a comparison");
+  if (behind === 0) return;
+  const baseTip = field(field(compare, "base_commit", isObj, "a comparison"), "sha", isStr, "a comparison base");
+  if (!headLists && !listsModels(repo, baseTip, cwd)) return;
+  throw new Refusal(`${repo}#${pull.number} is ${behind} commit(s) behind ${pull.baseRef}, and ${FLOW_LIST} exists, so no pr-kit run checked the models on the files this merge makes. Rebase onto ${pull.baseRef}, wait for its pr-kit run, then merge.`);
+}
+
+/**
+ * Refuses a merge whose head commit lists models unless a green pr-kit run on that head ran them. The list
+ * is part of the commit the merge pins, so no edit can change it after this check. A check-run's publisher
+ * sets its details URL, so the run counts only when GitHub lists it as a job of a pr-kit.yml run on
+ * pull_request_target for this head. That job must have the FLOW_STEP step, which only v118 and later
+ * templates name, so its checker ran the committed list, not models a body named.
+ */
+function checkFlowRun(repo: string, pull: RestPull, cwd: string): void {
   const runs = field(ghJson(`repos/${repo}/commits/${pull.headSha}/check-runs?check_name=${encodeURIComponent(PR_CHECK)}&per_page=100`, cwd), "check_runs", isArr, "a check-run list");
   const proves = (x: unknown): boolean => {
     if (field(x, "status", isStr, "a check-run") !== "completed" || field(x, "conclusion", isStrOrNull, "a check-run") !== "success") return false;
@@ -423,15 +441,13 @@ function checkFlowRun(repo: string, pull: RestPull, models: FlowModel[], cwd: st
     const jobs = field(ghJson(`repos/${repo}/actions/runs/${runId}/jobs?filter=all&per_page=100`, cwd), "jobs", isArr, "a job list");
     const job = jobs.find((j) => field(j, "id", isNum, "a job") === id);
     if (job === undefined || field(job, "conclusion", isStrOrNull, "a job") !== "success") return false;
-    if (!field(job, "steps", isArr, "a job").some((s) => field(s, "name", isStr, "a job step") === FLOW_STEP && field(s, "conclusion", isStrOrNull, "a job step") === "success")) return false;
-    return allPages(`repos/${repo}/check-runs/${id}/annotations`, "annotation list", cwd)
-      .some((a) => field(a, "title", isStrOrNull, "an annotation") === FLOW_NOTE && field(a, "message", isStr, "an annotation") === want);
+    return field(job, "steps", isArr, "a job").some((s) => field(s, "name", isStr, "a job step") === FLOW_STEP && field(s, "conclusion", isStrOrNull, "a job step") === "success");
   };
   if (!runs.some(proves)) {
     if (pull.skippedByCi) {
-      throw new Refusal(`the Flow section names models, but the pr-kit job skips fork and Dependabot PRs, so CI never runs them. The owner checks the models and merges this one in GitHub.`);
+      throw new Refusal(`the head lists models in ${FLOW_LIST}, but the pr-kit job skips fork and Dependabot PRs, so CI never runs them. The owner checks the models and merges this one in GitHub.`);
     }
-    throw new Refusal(`the Flow section names models, but no green ${PR_CHECK} run of ${PR_KIT_WORKFLOW} on ${pull.headSha} checked them (Flow ${want}). An edit to the Flow section starts a new run. Wait for it to pass, then merge.`);
+    throw new Refusal(`the head lists models in ${FLOW_LIST}, but no green ${PR_CHECK} run of ${PR_KIT_WORKFLOW} with the step "${FLOW_STEP}" ran them on ${pull.headSha}. Wait for that run to pass, then merge.`);
   }
 }
 
@@ -508,17 +524,16 @@ function checkMerge(cmd: Extract<PrCommand, { kind: "merge" }>, cwd: string): vo
   if (named === undefined) {
     throw new Refusal(`pin the approved head ${sha} with --match-head-commit for gh pr merge, or the sha field for the REST merge endpoint. Otherwise a concurrent push can change the head that merges.`);
   }
-  const body = checkPullRequest({ title: pull.title, body: pull.body ?? "", draft: pull.draft });
-  if (body.ok && body.flow.kind === "models") checkFlowRun(repo, pull, body.flow.models, cwd);
+  const headLists = listsModels(repo, sha, cwd);
+  if (headLists) checkFlowRun(repo, pull, cwd);
+  checkUpToDate(repo, pull, headLists, cwd);
   if (!(botExempt(pull.baseRepo) && cmd.pinned)) {
     const verdict = decideMerge({ repo: pull.baseRepo, pinned: cmd.pinned, sha, evidence: evidenceFor(repo, pull, rating, cwd) });
     if (!verdict.ok) throw new Refusal(`${repo}#${pull.number} cannot merge: ${verdict.reason} Follow the land-pr skill.`);
   }
-  // A body edit keeps the head, so read the PR once more. The body must still pass, and a Flow edited
-  // since the first read has no proof yet.
+  // A body edit keeps the head, so read the PR once more. The body must still pass.
   const now = parsePull(ghJson(`repos/${repo}/pulls/${pull.number}`, cwd));
   contract({ title: now.title, body: now.body ?? "", draft: now.draft });
-  sameFlow(pull, now);
 }
 
 function classifyIssue(cmd: Extract<PrCommand, { kind: "issue-edit" }>, cwd: string): "issue" | "pull-request" {

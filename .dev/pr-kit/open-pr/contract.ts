@@ -6,8 +6,10 @@
  *   Problem, Change, Flow, Proof, Review, Merge danger
  * and its last line names the model and harness: `Changes made by <model> via <harness>`.
  *
- * Flow names the TLA+ models of every flow the PR changes where steps can run in another order,
- * or says `None: <reason>`. The contract reads only its shape. CI runs the models (flow.ts).
+ * The repo's TLA+ models live in a committed list, FLOW_LIST. CI runs every model in it at the PR head
+ * (flow.ts), so the commit that a merge pins also fixes which models ran. The Flow section states intent:
+ * the list entries the PR adds or changes, or `None: <reason>`. The contract reads only its shape.
+ * CI checks it against the list (flowListViolations).
  */
 
 export const SECTIONS = ["Problem", "Change", "Flow", "Proof", "Review", "Merge danger"] as const;
@@ -19,17 +21,13 @@ export type Door = "one-way" | "two-way";
 export type FlowModel = { spec: string; passes: string; fails: string[] };
 export type Flow = { kind: "none"; reason: string } | { kind: "models"; models: FlowModel[] };
 
+/** The committed list of every model CI runs, in the same Model, Passes, and Fails lines a Flow section uses. */
+export const FLOW_LIST = ".github/flow-models.txt";
 /**
- * The title of the annotation the pr-kit job leaves when every named model passes. Its message is
- * flowDigest of the Flow it ran, so the merge gate can tell which declaration the green run checked.
+ * The pr-kit.yml step that runs check.ts. Only kit v118 and later name it, and only their checker runs the
+ * committed list, so the gate trusts a green run only from a job that has it.
  */
-export const FLOW_NOTE = "pr-kit flow";
-/** The pr-kit.yml step that runs check.ts. Only kit v116 and later name it, so the gate trusts a note only from a job that has it. */
-export const FLOW_STEP = "Check the PR body and run its Flow models";
-
-/** A fingerprint of the models a Flow section names, in order. Edits outside Flow leave it unchanged. */
-export const flowDigest = (models: FlowModel[]): string =>
-  `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify(models.map(({ spec, passes, fails }) => [spec, passes, fails]))).digest("hex")}`;
+export const FLOW_STEP = "Check the PR body and run the listed Flow models";
 
 export interface PullRequest {
   title?: string;
@@ -118,7 +116,8 @@ function parse(body: string): Parsed {
   const lines = body.split(/\r?\n/);
   const mask = fenced(lines);
   for (const [i, line] of lines.entries()) {
-    const heading = !mask[i] && line.match(/^##\s+(.+?)\s*#*\s*$/);
+    // CommonMark lets an ATX heading start after up to three spaces, and GitHub renders it as one.
+    const heading = !mask[i] && line.match(/^ {0,3}##\s+(.+?)\s*#*\s*$/);
     if (heading) {
       out.sections.push({ heading: heading[1], line, text: "" });
       continue;
@@ -175,11 +174,42 @@ function checkReview(text: string): Violation | null {
   return null;
 }
 
-const FLOW_LINE = /^\*{0,2}(None|Model|Passes|Fails):\*{0,2}(?:\s+(.*))?$/;
+const NONE_LINE = /^\*{0,2}None:\*{0,2}(?:\s+(.*))?$/;
+const MODEL_LINE = /^\*{0,2}(Model|Passes|Fails):\*{0,2}(?:\s+(.*))?$/;
 const MIN_NONE_WORDS = 4;
 /** A repo-relative path: plain segments, none of them `.` or `..`. */
 const REPO_PATH = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[\w.@+-]+(?:\/[\w.@+-]+)*$/;
-const FLOW_FORM = 'Write either "None: <why no step of this change can run out of order>" alone, or one or more groups of "Model: <path>.tla", "Passes: <path>.cfg", then one or more "Fails: <path>.cfg" lines.';
+const ENTRY_FORM = '"Model: <path>.tla", "Passes: <path>.cfg", then one or more "Fails: <path>.cfg" lines';
+const FLOW_FORM = `Write either "None: <why no step of this change can run out of order>" alone, or the ${FLOW_LIST} entries this PR adds or changes, each as ${ENTRY_FORM}.`;
+
+/** Reads Model, Passes, and Fails lines into model groups, or the reason they do not form them. */
+function parseModels(lines: string[]): FlowModel[] | string {
+  const models: FlowModel[] = [];
+  for (const line of lines) {
+    const m = line.match(MODEL_LINE);
+    if (!m) return `a line is not Model, Passes, or Fails: ${JSON.stringify(line.slice(0, 80))}.`;
+    const [, label, raw = ""] = m;
+    const value = raw.trim().replace(/^`(.*)`$/, "$1").trim();
+    const ext = label === "Model" ? ".tla" : ".cfg";
+    if (!REPO_PATH.test(value) || !value.endsWith(ext)) return `${label} needs a repo-relative path ending in ${ext}, not ${JSON.stringify(value)}.`;
+    const last = models.at(-1);
+    if (label === "Model") {
+      if (last && last.fails.length === 0) return `Model ${last.spec} has no Fails line before the next Model.`;
+      models.push({ spec: value, passes: "", fails: [] });
+    } else if (!last) {
+      return `${label} comes before any Model line.`;
+    } else if (label === "Passes") {
+      if (last.passes || last.fails.length > 0) return `Model ${last.spec} needs exactly one Passes line, before its Fails lines.`;
+      last.passes = value;
+    } else {
+      if (!last.passes) return `Model ${last.spec} needs its Passes line before its Fails lines.`;
+      last.fails.push(value);
+    }
+  }
+  const open = models.at(-1);
+  if (open && (!open.passes || open.fails.length === 0)) return `Model ${open.spec} needs one Passes line and at least one Fails line.`;
+  return models;
+}
 
 /**
  * Reads the Flow section into one value, or the first violation. Fenced lines are examples and are skipped.
@@ -188,41 +218,48 @@ const FLOW_FORM = 'Write either "None: <why no step of this change can run out o
 function parseFlow(text: string): Flow | Violation {
   const refuse = (why: string): Violation => ({ rule: "flow", message: `${why} ${FLOW_FORM}` });
   const lines = stripFences(text).split("\n").map((l) => l.trim()).filter(Boolean);
-  const models: FlowModel[] = [];
-  let none: string | undefined;
-  for (const line of lines) {
-    const m = line.match(FLOW_LINE);
-    if (!m) return refuse(`Flow has a line that is not None, Model, Passes, or Fails: ${JSON.stringify(line.slice(0, 80))}.`);
-    const [, label, raw = ""] = m;
-    const value = raw.trim().replace(/^`(.*)`$/, "$1").trim();
-    if (label === "None") {
-      if (lines.length > 1) return refuse("Flow mixes None with other lines.");
-      const words = value.split(/\s+/).filter(Boolean).length;
-      if (words < MIN_NONE_WORDS) return refuse(`the None reason has ${words} word(s). Give at least ${MIN_NONE_WORDS}.`);
-      none = value;
-      continue;
-    }
-    const ext = label === "Model" ? ".tla" : ".cfg";
-    if (!REPO_PATH.test(value) || !value.endsWith(ext)) return refuse(`${label} needs a repo-relative path ending in ${ext}, not ${JSON.stringify(value)}.`);
-    const last = models.at(-1);
-    if (label === "Model") {
-      if (last && last.fails.length === 0) return refuse(`Model ${last.spec} has no Fails line before the next Model.`);
-      models.push({ spec: value, passes: "", fails: [] });
-    } else if (!last) {
-      return refuse(`${label} comes before any Model line.`);
-    } else if (label === "Passes") {
-      if (last.passes || last.fails.length > 0) return refuse(`Model ${last.spec} needs exactly one Passes line, before its Fails lines.`);
-      last.passes = value;
-    } else {
-      if (!last.passes) return refuse(`Model ${last.spec} needs its Passes line before its Fails lines.`);
-      last.fails.push(value);
-    }
+  const none = lines.map((l) => l.match(NONE_LINE)).find((m) => m !== null);
+  if (none) {
+    if (lines.length > 1) return refuse("Flow mixes None with other lines.");
+    const value = (none[1] ?? "").trim().replace(/^`(.*)`$/, "$1").trim();
+    const words = value.split(/\s+/).filter(Boolean).length;
+    if (words < MIN_NONE_WORDS) return refuse(`the None reason has ${words} word(s). Give at least ${MIN_NONE_WORDS}.`);
+    return { kind: "none", reason: value };
   }
-  if (none !== undefined) return { kind: "none", reason: none };
-  const open = models.at(-1);
-  if (!open) return refuse("Flow names no model and no None reason.");
-  if (!open.passes || open.fails.length === 0) return refuse(`Model ${open.spec} needs one Passes line and at least one Fails line.`);
+  const models = parseModels(lines);
+  if (typeof models === "string") return refuse(`Flow: ${models}`);
+  if (models.length === 0) return refuse("Flow names no model and no None reason.");
   return { kind: "models", models };
+}
+
+/**
+ * Reads the committed model list: Model, Passes, and Fails groups, blank lines, and `#` comment lines.
+ * Returns the models, none when it lists none, or the reason it cannot be read.
+ */
+export function parseFlowList(text: string): FlowModel[] | string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  const models = parseModels(lines);
+  return typeof models === "string" ? `${FLOW_LIST}: ${models} Each entry is ${ENTRY_FORM}.` : models;
+}
+
+/** One entry's identity: its spec, its Passes config, and its Fails configs in any order. */
+export const modelKey = ({ spec, passes, fails }: FlowModel): string => JSON.stringify([spec, passes, [...fails].sort()]);
+
+/**
+ * What CI checks between a passing body's Flow and the list at the head: each entry the body names is in
+ * the list, and a PR whose diff touches the list names at least one entry.
+ */
+export function flowListViolations(flow: Flow, listed: FlowModel[], touchesList: boolean): Violation[] {
+  const keys = new Set(listed.map(modelKey));
+  const v: Violation[] = [];
+  if (flow.kind === "models") {
+    for (const m of flow.models.filter((m) => !keys.has(modelKey(m)))) {
+      v.push({ rule: "flow", message: `Flow names Model ${m.spec} with Passes ${m.passes} and Fails ${m.fails.join(", ")}, but ${FLOW_LIST} at the PR head has no such entry. Add it to the list, or copy the entry from the list as it stands.` });
+    }
+  } else if (touchesList) {
+    v.push({ rule: "flow", message: `the PR changes ${FLOW_LIST}, so Flow names at least one entry from it instead of None. Copy each entry this PR adds or changes from the list.` });
+  }
+  return v;
 }
 
 /** The title rule alone, for an edit that changes only the title. */
@@ -364,7 +401,10 @@ export function checkPullRequest(input: PullRequest): Verdict {
 
   let flow: Flow | undefined;
   const flowText = found.get("Flow");
-  if (flowText?.trim()) {
+  // Only the first Flow section is read, so a second one would state intent no check reads.
+  if (sections.filter((s) => s.heading.toLowerCase() === "flow").length > 1) {
+    v.push({ rule: "flow", message: 'the body has more than one "## Flow" heading. Put every entry under one Flow section.' });
+  } else if (flowText?.trim()) {
     const f = parseFlow(flowText);
     if ("rule" in f) v.push(f);
     else flow = f;

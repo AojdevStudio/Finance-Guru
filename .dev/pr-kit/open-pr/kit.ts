@@ -80,7 +80,7 @@ const ruleBlock = (directory: string) => `${BLOCK_START}
 ## Pull requests
 
 - Open every PR with \`${directory}/open-pr/SKILL.md\` and land it with \`${directory}/land-pr/SKILL.md\`. Read the full skill before use.
-- The PR body has six fixed sections: Problem, Change, Flow, Proof, Review, Merge danger. Flow names the TLA+ models CI runs, or says \`None: <reason>\`. Merge danger names the door and the blast radius.
+- The PR body has six fixed sections: Problem, Change, Flow, Proof, Review, Merge danger. CI runs every TLA+ model in \`.github/flow-models.txt\` at the head. Flow names the entries the PR adds or changes, or says \`None: <reason>\`. Merge danger names the door and the blast radius.
 - The open-pr gate and the \`pr-kit\` CI check refuse a body that breaks the contract. Fix the body. Never route around either.
 ${BLOCK_END}`;
 
@@ -404,7 +404,12 @@ const WORKFLOWS = ["pr-kit.yml", "merge-danger.yml"] as const;
 /** Writes one workflow. A pin the installed copy has at a newer version stays, so an install never downgrades an action the repo's Dependabot moved ahead. */
 function writeWorkflow(file: (typeof WORKFLOWS)[number], label: string): void {
   const path = join(repo, ".github", "workflows", file);
-  const installed = new Map(existsSync(path) ? [...readFileSync(path, "utf8").matchAll(PIN)].map((m) => [m[4], { pin: m[2], version: m[5] }] as const) : []);
+  // A retry step names its action a second time, so keep the newest pin the file has for each action.
+  const installed = new Map<string, { pin: string; version: string }>();
+  for (const m of existsSync(path) ? readFileSync(path, "utf8").matchAll(PIN) : []) {
+    const have = installed.get(m[4]);
+    if (!have || newer(m[5], have.version)) installed.set(m[4], { pin: m[2], version: m[5] });
+  }
   const template = readFileSync(join(SOURCE["open-pr"], file === "merge-danger.yml" ? scorer.template : file), "utf8");
   if (file === "merge-danger.yml" && scorer.name === "homelab" && !template.includes(SCORER_RUNS_ON)) throw new Error(`${scorer.template} no longer holds ${SCORER_RUNS_ON}`);
   // Each placeholder belongs to one template, so a runner label that spells the other one stays as written.

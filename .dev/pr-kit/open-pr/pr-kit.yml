@@ -16,8 +16,9 @@ permissions:
 # Each edit or push starts a check. check.ts reads the PR's current title, body, draft state, and head
 # from the API when it runs, and fails when the head has moved past its event's head. Runs group by
 # PR and head, so a delayed edit event for an older head never cancels the check of a newer one.
-# Limit: an edit that lands after a run read the PR can leave that run's verdict on the head until the
-# edit's own run finishes. The PR gate reads the live body at merge, so it never merges on that verdict.
+# The models come from the committed list at the head, never the body, so an edit cannot change which
+# models ran on a commit. Limit: an edit that lands after a run read the PR can leave that run's body
+# verdict on the head until the edit's own run finishes. The PR gate reads the live body at merge.
 concurrency:
   group: pr-kit-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
   cancel-in-progress: true
@@ -34,18 +35,44 @@ jobs:
     # The Flow models run here with a per-run time and memory bound (flow.ts). This caps the whole job.
     timeout-minutes: 30
     steps:
+      # A GitHub download can stall for minutes on a self-hosted runner. Each network step gets a
+      # whole-minute bound and one identical retry. A second failure fails the job.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # no-cache skips the Actions cache lookup, which can hang past the step bound.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: setup-bun
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          no-cache: true
           bun-version: 1.4.4
         env:
           HOME: ${{ runner.temp }}/setup-bun
-      # The merge gate trusts a Flow note only from a job with this step, so it knows the checker
-      # suspended workflow commands (FLOW_STEP in contract.ts). Keep the name.
-      - name: Check the PR body and run its Flow models
+      - name: Retry Setup Bun
+        if: steps.setup-bun.outcome == 'failure'
+        timeout-minutes: 1
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+          bun-version: 1.4.4
+        env:
+          HOME: ${{ runner.temp }}/setup-bun
+      # The merge gate trusts a green run only from a job with this step, so it knows the checker
+      # ran the committed model list (FLOW_STEP in contract.ts). Keep the name.
+      - name: Check the PR body and run the listed Flow models
         run: bun .claude/skills/open-pr/check.ts --event "$GITHUB_EVENT_PATH"
         env:
           GITHUB_TOKEN: ${{ github.token }}

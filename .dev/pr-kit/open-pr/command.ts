@@ -122,7 +122,7 @@ export type PrCommand =
    * `drift`: the gate cannot know the `repo` or PR gh picks from the current directory, or the `host` and config gh uses.
    * `disablesAuto`: `--disable-auto` is on, so gh only turns auto-merge off and never merges.
    */
-  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; disablesAuto?: true; drift?: "repo" | "host"; hosts: string[]; match?: HeadMatch })
+  | (Base & { kind: "merge"; target?: string; pinned: boolean; blockedMode?: "admin" | "auto"; disablesAuto?: true; drift?: "repo" | "host" | "repo-flag"; hosts: string[]; match?: HeadMatch })
   /** `query` is the GraphQL text, or with `json` the `--input` request whose `query` field holds it. */
   | (Base & { kind: "graphql"; query: FieldValue; json: boolean; operationName: boolean })
   /** A REST PR write whose PR number the command builds at run time, so no check can name the PR. */
@@ -1282,7 +1282,7 @@ function ghPr(found: Found, seg: Segment, ctx: Ctx): PrCommand | null {
     const on = ["1", "t", "T", "TRUE", "true", "True"];
     const disablesAuto = (on.includes(spellings.at(-1) ?? "") && spellings.every((v) => on.includes(v) || ["0", "f", "F", "FALSE", "false", "False"].includes(v)) &&
       found.words.every((w) => /^(?:[\w@%+:,./-][\w@%+=:,./-]*|#\d+)$/.test(w))) || undefined;
-    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, disablesAuto, drift: drift(ctx.scope.env.names, !url && (rawRepo === undefined || target === undefined), url, ctx) };
+    return { ...base, repo, kind: "merge", target, pinned, hosts, match, blockedMode, disablesAuto, drift: parsedRepo.unread ? "repo-flag" : drift(ctx.scope.env.names, !url && (rawRepo === undefined || target === undefined), url, ctx) };
   }
   // gh reads --body-file over --body.
   const file = last(args, "body-file");
@@ -1370,24 +1370,38 @@ function urlHost(word: string | undefined): string | undefined {
   return host === undefined ? undefined : display(host);
 }
 
-/** Parses `-R` / `--repo` as gh does: `[HOST/]OWNER/REPO`, a repository URL, or SCP-style `git@HOST:OWNER/REPO`. */
-function parseRepoFlag(raw: string | undefined): { repo: string | undefined; host: string | undefined } {
+/** The URL schemes gh reads in `-R`, case and all (go-gh v2.17.0 internal/git/url.go isSupportedProtocol). */
+const GH_SCHEMES = ["ssh:", "git+ssh:", "git:", "http:", "git+https:", "https:"];
+
+/**
+ * gh's normalizeHostname (go-gh and cli ghrepo): cut a leading `www.`, then lowercase. A URL host goes through it twice,
+ * once in go-gh's RepoInfoFromURL and once in ghrepo.NewWithHost. A `HOST/OWNER/REPO` host goes through it once.
+ */
+const ghHost = (host: string): string => host.replace(/^www\./, "").toLowerCase();
+
+/**
+ * Parses `-R` / `--repo` as gh 2.103 does through go-gh v2.17.0 repository.ParseWithHost. A word that starts with
+ * `git@` or one of GH_SCHEMES is a URL. SCP-style `git@HOST:PATH` becomes `ssh://git@HOST/PATH`. The host drops its
+ * user and port, and the path, with its edge slashes trimmed, is exactly OWNER/REPO, with one `.git` cut from REPO.
+ * Any other word is `[HOST/]OWNER/REPO` with no empty part. Where gh would refuse the word, or this reading cannot
+ * be sure it matches gh's (a `%` escape, a backslash, a bracketed host), the result is `unread`, and the merge is refused.
+ */
+export function parseRepoFlag(raw: string | undefined): { repo: string | undefined; host: string | undefined; unread?: true } {
   if (!raw) return { repo: undefined, host: undefined };
-  const url = raw.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)(?:\/([^?#]*))?/i);
-  if (url) {
-    const host = display(url[1].replace(/^[^@]*@/, ""));
-    const path = (url[2] ?? "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
-    const parts = path.split("/").filter(Boolean);
-    return { host, repo: parts.length >= 2 ? parts.slice(0, 2).join("/") : raw };
-  }
-  const scp = raw.match(/^[^/@:]+@([^/:]+):(.+)$/);
-  if (scp) {
-    const path = scp[2].replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
-    return { host: display(scp[1]), repo: path || raw };
+  const unread = { repo: undefined, host: undefined, unread: true } as const;
+  if (raw.startsWith("git@") || GH_SCHEMES.some((s) => raw.startsWith(s))) {
+    const word = raw.startsWith("git@") && raw.includes(":") && !raw.includes("\\") ? `ssh://${raw.replace(":", "/")}` : raw;
+    const url = word.match(/^[a-z+]+:\/\/([^/?#]*)([^?#]*)/);
+    if (!url || /[%\\[\]\s]/.test(url[1] + url[2])) return unread;
+    const hostPort = url[1].slice(url[1].lastIndexOf("@") + 1).match(/^([^:]+)(?::\d*)?$/);
+    const parts = url[2].replace(/^\/+|\/+$/g, "").split("/");
+    const [owner, name] = [parts[0], parts[1]?.replace(/\.git$/, "")];
+    if (!hostPort || parts.length !== 2 || !owner || !name) return unread;
+    return { host: display(ghHost(ghHost(hostPort[1]))), repo: `${owner}/${name}` };
   }
   const parts = raw.split("/");
-  if (parts.length === 3) return { host: display(parts[0]), repo: parts.slice(1).join("/") };
-  return { host: undefined, repo: raw };
+  if (parts.some((p) => !p) || (parts.length !== 2 && parts.length !== 3)) return unread;
+  return parts.length === 3 ? { host: display(ghHost(parts[0])), repo: `${parts[1]}/${parts[2]}` } : { host: undefined, repo: raw };
 }
 
 /** The endpoint gh resolves: no scheme, host, Enterprise `api/v3` prefix, query string, or edge slashes. */
