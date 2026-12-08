@@ -253,6 +253,95 @@ def test_sync_inserts_updates_and_promotes_pending_transaction(tmp_path) -> None
     assert count == 2
 
 
+def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
+    tmp_path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path}/t.db"
+    first_payload = {
+        "accounts": [
+            {
+                "id": "ACT-card",
+                "name": "Example Card",
+                "org": {"name": "Example Bank"},
+                "transactions": [
+                    {
+                        "id": "TXN-old-posted",
+                        "posted": 1700000000,
+                        "payee": "Older Store",
+                        "description": "OLDER STORE",
+                        "amount": "-15.00",
+                    },
+                    {
+                        "id": "TXN-auth",
+                        "posted": 0,
+                        "pending": True,
+                        "payee": "H-E-B",
+                        "description": "H-E-B #063 ANYTOWN TX",
+                        "amount": "-50.00",
+                    },
+                    {
+                        "id": "TXN-auth-with-ts",
+                        "posted": 1704100000,
+                        "pending": True,
+                        "payee": "Coffee Shop",
+                        "description": "COFFEE SHOP",
+                        "amount": "-6.50",
+                    },
+                ],
+            },
+            {
+                "id": "ACT-other",
+                "name": "Other Card",
+                "org": {"name": "Other Bank"},
+                "transactions": [
+                    {
+                        "id": "TXN-other-pending",
+                        "posted": 0,
+                        "pending": True,
+                        "payee": "Hold",
+                        "description": "HOTEL HOLD",
+                        "amount": "-100.00",
+                    }
+                ],
+            },
+        ]
+    }
+    second_payload = {
+        "accounts": [
+            {
+                "id": "ACT-card",
+                "name": "Example Card",
+                "org": {"name": "Example Bank"},
+                "transactions": [
+                    {
+                        "id": "TXN-settled-new-id",
+                        "posted": 1704153600,
+                        "pending": False,
+                        "payee": "H-E-B",
+                        "description": "H-E-B #063 ANYTOWN TX",
+                        "amount": "-50.00",
+                    }
+                ],
+            }
+        ]
+    }
+
+    sync(database_url, dump_provider=lambda months, app_dir: first_payload)
+    second = sync(database_url, dump_provider=lambda months, app_dir: second_payload)
+
+    assert second["pruned_pending"] == 2
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        rows = conn.execute(
+            "SELECT account_id, txn_id, date FROM bank_transactions "
+            "ORDER BY account_id, txn_id"
+        ).fetchall()
+    assert rows == [
+        ("ACT-card", "TXN-old-posted", "2023-11-14"),
+        ("ACT-card", "TXN-settled-new-id", "2024-01-02"),
+        ("ACT-other", "TXN-other-pending", None),
+    ]
+
+
 def test_sync_rejects_partial_failure_payload_before_writing(tmp_path) -> None:
     database_url = f"sqlite:///{tmp_path}/t.db"
     payload = {

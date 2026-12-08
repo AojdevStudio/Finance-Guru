@@ -210,11 +210,14 @@ def normalize_transaction(
     Raises:
         SimpleFinSyncError: If the transaction amount is missing or not finite.
     """
-    posted = txn.get("posted")
-    try:
-        posted_ts = int(posted) if posted is not None else None
-    except (TypeError, ValueError):
-        posted_ts = None
+    if txn.get("pending") is True:
+        posted_ts: int | None = 0
+    else:
+        posted = txn.get("posted")
+        try:
+            posted_ts = int(posted) if posted is not None else None
+        except (TypeError, ValueError):
+            posted_ts = None
     raw_amount = _to_float(txn.get("amount"))
     direction = resolve_direction(_category_text(txn), raw_amount)
     amount = _signed_amount(raw_amount, direction)
@@ -289,6 +292,7 @@ def sync(
             f"sync aborted: {details}"
         )
     rows: list[tuple[Any, ...]] = []
+    synced_account_ids: set[str] = set()
     transactions_seen = 0
     skipped_missing_id = 0
     by_category: dict[str, int] = {}
@@ -296,6 +300,7 @@ def sync(
     for account in accounts:
         if not account.get("id"):
             continue
+        synced_account_ids.add(str(account["id"]))
         for txn in account.get("transactions") or []:
             transactions_seen += 1
             if not txn.get("id"):
@@ -306,11 +311,26 @@ def sync(
             category = str(row[10])
             by_category[category] = by_category.get(category, 0) + 1
 
+    seen_keys = {(str(row[0]), str(row[3])) for row in rows}
     conn = sqlite3.connect(db)
     try:
         with conn:
             conn.executescript(_SCHEMA)
             conn.execute("BEGIN IMMEDIATE")
+            stale_pending = [
+                (account_id, txn_id)
+                for account_id, txn_id in conn.execute(
+                    "SELECT account_id, txn_id FROM bank_transactions "
+                    "WHERE posted_ts IS NULL OR posted_ts <= 0"
+                )
+                if account_id in synced_account_ids
+                and (account_id, txn_id) not in seen_keys
+            ]
+            if stale_pending:
+                conn.executemany(
+                    "DELETE FROM bank_transactions WHERE account_id = ? AND txn_id = ?",
+                    stale_pending,
+                )
             existing_keys = {
                 (account_id, txn_id)
                 for account_id, txn_id in conn.execute(
@@ -341,6 +361,7 @@ def sync(
         "transactions_seen": transactions_seen,
         "inserted": inserted,
         "updated": updated,
+        "pruned_pending": len(stale_pending),
         "skipped_missing_id": skipped_missing_id,
         "partial_errors": partial_errors,
         "by_category": by_category,
