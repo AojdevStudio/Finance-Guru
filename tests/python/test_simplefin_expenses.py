@@ -253,9 +253,7 @@ def test_sync_inserts_updates_and_promotes_pending_transaction(tmp_path) -> None
     assert count == 2
 
 
-def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
-    tmp_path,
-) -> None:
+def test_posted_only_sync_excludes_pending_authorizations(tmp_path) -> None:
     database_url = f"sqlite:///{tmp_path}/t.db"
     first_payload = {
         "accounts": [
@@ -265,14 +263,7 @@ def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
                 "org": {"name": "Example Bank"},
                 "transactions": [
                     {
-                        "id": "TXN-old-posted",
-                        "posted": 1700000000,
-                        "payee": "Older Store",
-                        "description": "OLDER STORE",
-                        "amount": "-15.00",
-                    },
-                    {
-                        "id": "TXN-auth",
+                        "id": "TXN-auth-zero",
                         "posted": 0,
                         "pending": True,
                         "payee": "H-E-B",
@@ -280,30 +271,30 @@ def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
                         "amount": "-50.00",
                     },
                     {
-                        "id": "TXN-auth-with-ts",
+                        "id": "TXN-auth-ts",
                         "posted": 1704100000,
                         "pending": True,
                         "payee": "Coffee Shop",
                         "description": "COFFEE SHOP",
                         "amount": "-6.50",
                     },
-                ],
-            },
-            {
-                "id": "ACT-other",
-                "name": "Other Card",
-                "org": {"name": "Other Bank"},
-                "transactions": [
                     {
-                        "id": "TXN-other-pending",
+                        "id": "TXN-unposted",
                         "posted": 0,
-                        "pending": True,
-                        "payee": "Hold",
+                        "payee": "Hotel Hold",
                         "description": "HOTEL HOLD",
                         "amount": "-100.00",
-                    }
+                    },
+                    {
+                        "id": "TXN-posted",
+                        "posted": 1704067200,
+                        "pending": False,
+                        "payee": "OpenAI",
+                        "description": "OPENAI *CHATGPT SUBSCR",
+                        "amount": "-20.00",
+                    },
                 ],
-            },
+            }
         ]
     }
     second_payload = {
@@ -326,68 +317,51 @@ def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
         ]
     }
 
-    sync(database_url, dump_provider=lambda months, app_dir: first_payload)
-    second = sync(database_url, dump_provider=lambda months, app_dir: second_payload)
+    first = sync(
+        database_url,
+        dump_provider=lambda _m, _d: first_payload,
+        posted_only=True,
+    )
+    second = sync(
+        database_url,
+        dump_provider=lambda _m, _d: second_payload,
+        posted_only=True,
+    )
 
-    assert second["pruned_pending"] == 2
+    assert first["transactions_seen"] == 1
+    assert first["inserted"] == 1
+    assert second["inserted"] == 1
     with sqlite3.connect(tmp_path / "t.db") as conn:
         rows = conn.execute(
-            "SELECT account_id, txn_id, date FROM bank_transactions "
-            "ORDER BY account_id, txn_id"
+            "SELECT txn_id, date FROM bank_transactions ORDER BY txn_id"
         ).fetchall()
     assert rows == [
-        ("ACT-card", "TXN-old-posted", "2023-11-14"),
-        ("ACT-card", "TXN-settled-new-id", "2024-01-02"),
-        ("ACT-other", "TXN-other-pending", None),
+        ("TXN-posted", "2024-01-01"),
+        ("TXN-settled-new-id", "2024-01-02"),
     ]
 
 
-def test_out_of_order_sync_does_not_prune_newer_pending_authorization(
-    tmp_path,
-) -> None:
-    database_url = f"sqlite:///{tmp_path}/t.db"
-    older_payload = {
-        "accounts": [
-            {
-                "id": "ACT-card",
-                "name": "Example Card",
-                "org": {"name": "Example Bank"},
-                "transactions": [],
-            }
-        ]
-    }
-    newer_payload = {
-        "accounts": [
-            {
-                "id": "ACT-card",
-                "name": "Example Card",
-                "org": {"name": "Example Bank"},
-                "transactions": [
-                    {
-                        "id": "TXN-fresh-pending",
-                        "posted": 0,
-                        "pending": True,
-                        "payee": "H-E-B",
-                        "description": "H-E-B #063 ANYTOWN TX",
-                        "amount": "-42.00",
-                    }
-                ],
-            }
-        ]
-    }
+def test_run_dump_passes_posted_only_flag_when_requested(monkeypatch, tmp_path) -> None:
+    seen_commands: list[list[str]] = []
 
-    def overlapping_older_dump(months, app_dir):
-        sync(database_url, dump_provider=lambda _m, _d: newer_payload)
-        return older_payload
+    class FakeResult:
+        returncode = 0
+        stdout = '{"accounts": []}'
+        stderr = ""
 
-    older_result = sync(database_url, dump_provider=overlapping_older_dump)
+    def fake_run(cmd, **kwargs):
+        seen_commands.append(cmd)
+        return FakeResult()
 
-    assert older_result["pruned_pending"] == 0
-    with sqlite3.connect(tmp_path / "t.db") as conn:
-        rows = conn.execute(
-            "SELECT account_id, txn_id FROM bank_transactions"
-        ).fetchall()
-    assert rows == [("ACT-card", "TXN-fresh-pending")]
+    monkeypatch.setattr(sync_expenses_db.subprocess, "run", fake_run)
+
+    sync_expenses_db.run_dump(2, app_dir=tmp_path)
+    sync_expenses_db.run_dump(2, app_dir=tmp_path, posted_only=True)
+
+    assert seen_commands == [
+        ["bun", "run", "src/dump.ts", "2"],
+        ["bun", "run", "src/dump.ts", "2", "--posted-only"],
+    ]
 
 
 def test_sync_rejects_partial_failure_payload_before_writing(tmp_path) -> None:

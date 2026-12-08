@@ -108,7 +108,7 @@ export const behavior = {
           output = await runEngine(
             context,
             "src.integrations.simplefin.sync_expenses_db",
-            ["--months", String(args.months)],
+            ["--months", String(args.months), "--posted-only"],
             extraEnv,
           );
         } catch (error) {

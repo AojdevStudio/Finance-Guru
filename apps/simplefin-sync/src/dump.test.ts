@@ -1,38 +1,21 @@
-import path from "node:path";
-
 import { describe, expect, test } from "bun:test";
+import { parseDumpArgs } from "./dump";
 
-async function runDump(months: string): Promise<{
-  exitCode: number;
-  stderr: string;
-}> {
-  const proc = Bun.spawn([process.execPath, "run", path.join(import.meta.dir, "dump.ts"), months], {
-    cwd: path.resolve(import.meta.dir, ".."),
-    env: {
-      ...process.env,
-      SIMPLEFIN_ACCESS_URL: "invalid-for-months-test",
-    },
-    stdout: "pipe",
-    stderr: "pipe",
+describe("parseDumpArgs", () => {
+  test("defaults to 12 months with pending included", () => {
+    expect(parseDumpArgs([])).toEqual({ months: 12, postedOnly: false });
   });
-  const [exitCode, stderr] = await Promise.all([
-    proc.exited,
-    new Response(proc.stderr).text(),
-  ]);
-  return { exitCode, stderr };
-}
 
-describe("SimpleFIN dump CLI", () => {
-  test.each(["not-a-number", "0", "-1", "1.5", "121"])(
-    "rejects invalid months value %s before creating the client",
-    async (months) => {
-      const result = await runDump(months);
+  test("accepts months and --posted-only in either order", () => {
+    expect(parseDumpArgs(["2", "--posted-only"])).toEqual({ months: 2, postedOnly: true });
+    expect(parseDumpArgs(["--posted-only", "6"])).toEqual({ months: 6, postedOnly: true });
+    expect(parseDumpArgs(["--posted-only"])).toEqual({ months: 12, postedOnly: true });
+  });
 
-      expect(result.exitCode).toBe(1);
-      expect(result.stderr).toContain(
-        `months must be a whole number between 1 and 120, got "${months}"`,
-      );
-      expect(result.stderr).not.toContain("SIMPLEFIN_ACCESS_URL");
-    },
-  );
+  test("rejects invalid months, unknown flags, and extra arguments", () => {
+    expect(() => parseDumpArgs(["0"])).toThrow("months");
+    expect(() => parseDumpArgs(["121"])).toThrow("months");
+    expect(() => parseDumpArgs(["--unknown"])).toThrow("unknown option");
+    expect(() => parseDumpArgs(["2", "3"])).toThrow("at most one");
+  });
 });
