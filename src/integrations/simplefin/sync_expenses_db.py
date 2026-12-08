@@ -276,7 +276,8 @@ def sync(
         load_merchant_rules(merchant_rules) if merchant_rules else {},
     )
     overrides = load_category_overrides(category_overrides)
-    now = datetime.now(UTC).replace(microsecond=0).isoformat()
+    fetch_started_at = datetime.now(UTC)
+    now = fetch_started_at.isoformat()
     payload = dump_provider(months, app_dir)
     if not isinstance(payload, dict) or "accounts" not in payload:
         raise SimpleFinSyncError("SimpleFIN payload must contain accounts")
@@ -319,12 +320,13 @@ def sync(
             conn.execute("BEGIN IMMEDIATE")
             stale_pending = [
                 (account_id, txn_id)
-                for account_id, txn_id in conn.execute(
-                    "SELECT account_id, txn_id FROM bank_transactions "
+                for account_id, txn_id, row_synced_at in conn.execute(
+                    "SELECT account_id, txn_id, synced_at FROM bank_transactions "
                     "WHERE posted_ts IS NULL OR posted_ts <= 0"
                 )
                 if account_id in synced_account_ids
                 and (account_id, txn_id) not in seen_keys
+                and datetime.fromisoformat(row_synced_at) < fetch_started_at
             ]
             if stale_pending:
                 conn.executemany(

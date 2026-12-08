@@ -342,6 +342,54 @@ def test_sync_prunes_disappeared_pending_auth_when_replaced_by_new_posted_id(
     ]
 
 
+def test_out_of_order_sync_does_not_prune_newer_pending_authorization(
+    tmp_path,
+) -> None:
+    database_url = f"sqlite:///{tmp_path}/t.db"
+    older_payload = {
+        "accounts": [
+            {
+                "id": "ACT-card",
+                "name": "Example Card",
+                "org": {"name": "Example Bank"},
+                "transactions": [],
+            }
+        ]
+    }
+    newer_payload = {
+        "accounts": [
+            {
+                "id": "ACT-card",
+                "name": "Example Card",
+                "org": {"name": "Example Bank"},
+                "transactions": [
+                    {
+                        "id": "TXN-fresh-pending",
+                        "posted": 0,
+                        "pending": True,
+                        "payee": "H-E-B",
+                        "description": "H-E-B #063 ANYTOWN TX",
+                        "amount": "-42.00",
+                    }
+                ],
+            }
+        ]
+    }
+
+    def overlapping_older_dump(months, app_dir):
+        sync(database_url, dump_provider=lambda _m, _d: newer_payload)
+        return older_payload
+
+    older_result = sync(database_url, dump_provider=overlapping_older_dump)
+
+    assert older_result["pruned_pending"] == 0
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        rows = conn.execute(
+            "SELECT account_id, txn_id FROM bank_transactions"
+        ).fetchall()
+    assert rows == [("ACT-card", "TXN-fresh-pending")]
+
+
 def test_sync_rejects_partial_failure_payload_before_writing(tmp_path) -> None:
     database_url = f"sqlite:///{tmp_path}/t.db"
     payload = {

@@ -24,9 +24,14 @@ Deno.test("lines before the summary are ignored", () => {
   assertEquals(parseSyncOutput(stdout).inserted, 2);
 });
 
-Deno.test("output without a valid summary line is refused", () => {
+Deno.test("output without a valid summary line is refused without leaking stdout", () => {
   assertThrows(() => parseSyncOutput(""), Error, "no summary line");
-  assertThrows(() => parseSyncOutput("Sync error: SimpleFIN dump failed"), Error, "no summary line");
+  const secretErr = assertThrows(
+    () => parseSyncOutput("Sync error: ACT-99999-SECRET"),
+    Error,
+    "no summary line",
+  );
+  assertEquals(secretErr.message.includes("ACT-99999-SECRET"), false);
   assertThrows(() => parseSyncOutput("Synced 7 transactions: 2 inserted, 5 updated."), Error, "no summary line");
   assertThrows(() => parseSyncOutput("Synced x transactions: 2 inserted, 5 updated, 0 skipped."), Error, "no summary line");
 });

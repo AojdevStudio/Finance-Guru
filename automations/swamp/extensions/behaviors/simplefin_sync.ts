@@ -42,7 +42,6 @@ export type SyncCounts = z.infer<typeof SyncCountsSchema>;
 const SyncSchema = SyncCountsSchema.extend({
   instanceDir: z.string(),
   months: z.number(),
-  output: z.string().describe("sync_expenses_db stdout"),
   syncedAt: z.string(),
 });
 
@@ -55,7 +54,9 @@ type Ctx = EngineCtx & {
 /** Read the counts from the summary line `sync_expenses_db` prints on success. */
 export function parseSyncOutput(stdout: string): SyncCounts {
   const match = stdout.match(SUMMARY_RE);
-  if (!match) throw new Error(`sync_expenses_db printed no summary line: ${stdout || "(empty)"}`);
+  if (!match) {
+    throw new Error("sync_expenses_db printed no summary line. Run sync_expenses_db in the instance to inspect details.");
+  }
   const [, transactionsSeen, inserted, updated, skipped] = match.map(Number);
   return { transactionsSeen, inserted, updated, skipped };
 }
@@ -90,7 +91,7 @@ export const behavior = {
   globalArguments: SimpleFinGlobalArgsSchema,
   resources: {
     "sync": {
-      description: "Counts and output of the engine's SimpleFIN expense sync",
+      description: "Counts recorded from the engine's SimpleFIN expense sync",
       schema: SyncSchema,
       lifetime: "infinite",
       garbageCollection: 30,
@@ -119,7 +120,6 @@ export const behavior = {
           instanceDir: instanceDir(context),
           months: args.months,
           ...counts,
-          output,
           syncedAt: new Date().toISOString(),
         });
         context.logger.info("simplefin sync", { months: args.months, ...counts });
