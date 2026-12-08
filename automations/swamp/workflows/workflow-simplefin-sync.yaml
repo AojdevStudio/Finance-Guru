@@ -1,0 +1,26 @@
+id: 4c55c71e-d4d1-49b7-9496-67b384a4a44b
+name: simplefin-sync
+description: Sync SimpleFIN bank and card transactions into the instance ledger
+tags: {}
+trigger:
+  # Every day at 7:30 in the machine's local time zone. It runs on its own, so
+  # a bank connector failure never fails the SnapTrade checks.
+  schedule: "30 7 * * *"
+jobs:
+  - name: main
+    description: Sync the last two months of SimpleFIN transactions
+    steps:
+      - name: sync
+        description: Run the engine's SimpleFIN expense sync in the instance
+        task:
+          type: model_method
+          modelIdOrName: simplefin-sync
+          methodName: sync
+          inputs:
+            months: 2
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+    dependsOn: []
+    weight: 0
+version: 1
