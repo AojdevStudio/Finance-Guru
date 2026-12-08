@@ -274,7 +274,7 @@ The workflow's `refresh` step uses the `fidelity-margin-rate` definition, so cre
 
 When SimpleFIN reports an error for any account, the engine stops before it writes and the run fails with a sanitized error (run `sync_expenses_db` in the instance to inspect account details). A green run records how many transactions SimpleFIN returned and how many were inserted, updated, or skipped. The sync reads `SIMPLEFIN_ACCESS_URL` from the instance `.env` (or `apps/simplefin-sync/.env` when left unset in the instance), and `bunPath` passes your [Bun](https://bun.sh/) binary directory to `PATH` when the service has a minimal environment.
 
-Create its behavior definition, test it once, then enable the daily schedule in local `.swamp/serve.yaml`:
+Create its behavior definition, test it once, then enable the daily schedule in local `.swamp/serve.yaml` and reload the running daemon:
 
 ```bash
 cd automations/swamp
@@ -285,10 +285,11 @@ swamp behavior create @aojdevstudio/simplefin-sync simplefin-sync \
 swamp workflow validate simplefin-sync
 swamp workflow run simplefin-sync --json
 swamp workflow trigger set simplefin-sync --schedule "30 7 * * *"
+swamp serve reload
 swamp data query 'behavior("simplefin-sync") && name == "expenses"' --select content --json
 ```
 
-To request a different window, run `swamp behavior run simplefin-sync sync --input months=12`. It accepts 1 through 120 months. To stop the daily schedule later, run `swamp workflow trigger remove simplefin-sync`.
+To request a different window, run `swamp behavior run simplefin-sync sync --input months=12`. It accepts 1 through 120 months. To stop the daily schedule later, run `swamp workflow trigger remove simplefin-sync` followed by `swamp serve reload` (or restart the service).
 
 ## If you are an agent
 
