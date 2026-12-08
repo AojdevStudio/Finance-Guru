@@ -210,7 +210,7 @@ swamp serve daemon status
 curl -s http://127.0.0.1:9093/health
 ```
 
-`/health` lists each schedule with its `nextRun` in UTC. Check that the margin-rate and hedge-trigger checks appear there. Stop the service with `swamp serve daemon disable`.
+`/health` lists each schedule with its `nextRun` in UTC. Check that the margin-rate and hedge-trigger checks appear there (and `simplefin-sync` once you enable its trigger). Stop the service with `swamp serve daemon disable`.
 
 - The service loads the behavior code once, at start. After you pull changes under `automations/swamp/extensions/`, run the `daemon enable` command again to restart it. Until then, scheduled runs use the old code. Workflow and schedule edits take effect without a restart.
 - swamp installs one serve service per user, so `daemon enable` here replaces a serve service you already run for another repository. The check needs this layout: the workflow, the behavior, and your local definition all in `automations/swamp/` inside a Finance Guru checkout, because the behavior finds the engine two folders up.
@@ -269,6 +269,27 @@ swamp data query 'behavior("hedge-trigger") && name == "hedge"' --select content
 ```
 
 The workflow's `refresh` step uses the `fidelity-margin-rate` definition, so create that one too.
+
+**The SimpleFIN sync.** The `simplefin-sync` workflow keeps your bank and card transactions current. Its one step, `sync`, runs the engine's `src.integrations.simplefin.sync_expenses_db --months 2 --posted-only` in your instance, which writes posted [SimpleFIN](https://www.simplefin.org/) activity to the `bank_transactions` table in `family_office.db` so expired pending authorizations never enter the ledger. It is a separate workflow with no checked-in cron, so SnapTrade-only daemons never fail on it and a bank connector failure never fails the SnapTrade checks above.
+
+When SimpleFIN reports an error for any account, the engine stops before it writes and the run fails with a sanitized error (run `sync_expenses_db` in the instance to inspect account details). A green run records how many transactions SimpleFIN returned and how many were inserted, updated, or skipped. The sync reads `SIMPLEFIN_ACCESS_URL` from the instance `.env` (or `apps/simplefin-sync/.env` when left unset in the instance), and `bunPath` passes your [Bun](https://bun.sh/) binary directory to `PATH` when the service has a minimal environment.
+
+Create its behavior definition, test it once, then enable the daily schedule in local `.swamp/serve.yaml` and reload the running daemon:
+
+```bash
+cd automations/swamp
+swamp behavior create @aojdevstudio/simplefin-sync simplefin-sync \
+  --global-arg instanceDir=/path/to/your/instance \
+  --global-arg uvPath="$(command -v uv)" \
+  --global-arg bunPath="$(command -v bun)"
+swamp workflow validate simplefin-sync
+swamp workflow run simplefin-sync --json
+swamp workflow trigger set simplefin-sync --schedule "30 7 * * *"
+swamp serve reload
+swamp data query 'behavior("simplefin-sync") && name == "expenses"' --select content --json
+```
+
+To request a different window, run `swamp behavior run simplefin-sync sync --input months=12`. It accepts 1 through 120 months. To stop the daily schedule later, run `swamp workflow trigger remove simplefin-sync` followed by `swamp serve reload` (or restart the service).
 
 ## If you are an agent
 

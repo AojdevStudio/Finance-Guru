@@ -101,6 +101,18 @@ describe("mergeAccountSets", () => {
     }
   });
 
+  test("a zero-timestamp copy without a pending flag never replaces a posted copy", () => {
+    const unposted = txn("t1", { posted: 0, amount: toNumericString("-5.00") });
+    const posted = txn("t1", { posted: 1_700_000_500, amount: toNumericString("-5.25") });
+
+    for (const windows of [[unposted, posted], [posted, unposted]]) {
+      const merged = mergeAccountSets(
+        windows.map((copy) => page([account("a", [copy])])),
+      );
+      expect(merged.accounts[0]?.transactions).toEqual([posted]);
+    }
+  });
+
   test("keeps every error, including a Bridge range-cap warning", () => {
     const capped = "Requested date range exceeds limit of 90 days and was capped.";
     const quota = { code: "gen.api", msg: "quota warning" };
@@ -167,5 +179,31 @@ describe("fetchAccountHistory", () => {
 
     expect(queries).toHaveLength(1);
     expect(result.errors).toEqual(["quota warning"]);
+  });
+
+  test("posted-only fetch drops pending and zero-timestamp rows before merging", async () => {
+    const queries: SfinAccountsQuery[] = [];
+    const start = 1_700_000_000;
+    const now = start + WINDOW_SECONDS + 5;
+    const posted = txn("t1", { posted: 1_700_000_500, amount: toNumericString("-5.25") });
+    const unpostedDup = txn("t1", { posted: 0, amount: toNumericString("-5.00") });
+    const pendingOnly = txn("t2", { posted: 0, pending: true, amount: toNumericString("-9.00") });
+    const client = {
+      async fetchAccounts(query: SfinAccountsQuery = {}) {
+        queries.push(query);
+        return query.endDate === undefined
+          ? page([account("a", [unpostedDup, pendingOnly])])
+          : page([account("a", [posted])]);
+      },
+    };
+
+    const result = await fetchAccountHistory(
+      client,
+      { startDate: start, pending: false },
+      now,
+    );
+
+    expect(queries.every((query) => query.pending === false)).toBe(true);
+    expect(result.accounts[0]?.transactions).toEqual([posted]);
   });
 });

@@ -29,12 +29,17 @@ export function dateWindows(startDate: number, now: number): DateWindow[] {
   return windows;
 }
 
-/** A later copy wins, except a pending copy never replaces a posted one. */
+/** SimpleFIN marks pending items with `pending: true` or a zero `posted` timestamp. */
+function isPendingTransaction(txn: SfinTransaction): boolean {
+  return txn.pending === true || txn.posted <= 0;
+}
+
+/** A later copy wins, except a pending or unposted copy never replaces a posted one. */
 function keepsEarlierCopy(
   earlier: SfinTransaction,
   later: SfinTransaction,
 ): boolean {
-  return earlier.pending !== true && later.pending === true;
+  return !isPendingTransaction(earlier) && isPendingTransaction(later);
 }
 
 export function mergeAccountSets(pages: SfinAccountSet[]): SfinAccountSet {
@@ -93,7 +98,20 @@ export async function fetchAccountHistory(
     }
     // oxlint-disable-next-line no-await-in-loop -- windows run in order so paging stops at the first quota warning.
     const page = await client.fetchAccounts(pageQuery);
-    pages.push(page);
+    pages.push(
+      query.pending === false
+        ? {
+            ...page,
+            // oxlint-disable-next-line no-map-spread -- strips unposted rows before merging so they cannot hide posted copies.
+            accounts: (page.accounts ?? []).map((account) => ({
+              ...account,
+              transactions: (account.transactions ?? []).filter(
+                (txn) => !isPendingTransaction(txn),
+              ),
+            })),
+          }
+        : page,
+    );
     // Bridge reports quota warnings here, and more requests past a warning disable the token.
     if (page.errors.length > 0 || (page.errlist?.length ?? 0) > 0) {
       break;

@@ -68,12 +68,15 @@ ON CONFLICT(account_id, txn_id) DO UPDATE SET
 """
 
 
-def run_dump(months: int, app_dir: Path = DEFAULT_APP_DIR) -> dict[str, Any]:
+def run_dump(
+    months: int, app_dir: Path = DEFAULT_APP_DIR, *, posted_only: bool = False
+) -> dict[str, Any]:
     """Run the SimpleFIN dump application and return its JSON payload.
 
     Args:
         months: Number of months of transaction history to request.
         app_dir: Directory containing the SimpleFIN Bun application.
+        posted_only: Omit pending authorizations from the Bridge request.
 
     Returns:
         Parsed SimpleFIN account-set payload.
@@ -81,9 +84,12 @@ def run_dump(months: int, app_dir: Path = DEFAULT_APP_DIR) -> dict[str, Any]:
     Raises:
         SimpleFinSyncError: If the dump fails or returns invalid JSON.
     """
+    command = ["bun", "run", "src/dump.ts", str(months)]
+    if posted_only:
+        command.append("--posted-only")
     try:
         result = subprocess.run(
-            ["bun", "run", "src/dump.ts", str(months)],
+            command,
             cwd=app_dir,
             capture_output=True,
             text=True,
@@ -239,14 +245,27 @@ def normalize_transaction(
     )
 
 
+def _is_pending(txn: Mapping[str, Any]) -> bool:
+    if txn.get("pending") is True:
+        return True
+    posted = txn.get("posted")
+    if isinstance(posted, bool) or posted is None:
+        return True
+    try:
+        return int(posted) <= 0
+    except (TypeError, ValueError):
+        return True
+
+
 def sync(
     database_url: str | None,
     *,
     months: int = 12,
     app_dir: Path = DEFAULT_APP_DIR,
-    dump_provider: Callable[[int, Path], dict[str, Any]] = run_dump,
+    dump_provider: Callable[[int, Path], dict[str, Any]] | None = None,
     merchant_rules: Path | None = None,
     category_overrides: Path | None = None,
+    posted_only: bool = False,
 ) -> dict[str, Any]:
     """Sync SimpleFIN transactions into the shared SQLite database.
 
@@ -258,6 +277,8 @@ def sync(
         merchant_rules: Household ``merchant-rules.yaml``; ``None`` categorizes
             with the public table alone.
         category_overrides: Private transaction IDs mapped to categories.
+        posted_only: Request and import posted transactions only, skipping
+            pending authorizations.
 
     Returns:
         Counts and metadata describing the completed sync.
@@ -274,7 +295,11 @@ def sync(
     )
     overrides = load_category_overrides(category_overrides)
     now = datetime.now(UTC).replace(microsecond=0).isoformat()
-    payload = dump_provider(months, app_dir)
+    payload = (
+        run_dump(months, app_dir, posted_only=posted_only)
+        if dump_provider is None
+        else dump_provider(months, app_dir)
+    )
     if not isinstance(payload, dict) or "accounts" not in payload:
         raise SimpleFinSyncError("SimpleFIN payload must contain accounts")
 
@@ -297,6 +322,8 @@ def sync(
         if not account.get("id"):
             continue
         for txn in account.get("transactions") or []:
+            if posted_only and _is_pending(txn):
+                continue
             transactions_seen += 1
             if not txn.get("id"):
                 skipped_missing_id += 1
@@ -393,6 +420,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--months", type=int, default=12)
     parser.add_argument("--show", action="store_true")
+    parser.add_argument(
+        "--posted-only",
+        action="store_true",
+        help="Skip pending authorizations and import posted transactions only.",
+    )
     args = parser.parse_args(argv)
     database_url = paths.database_url()
 
@@ -406,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
             months=args.months,
             merchant_rules=paths.merchant_rules,
             category_overrides=paths.category_overrides,
+            posted_only=args.posted_only,
         )
     except (SimpleFinSyncError, ValueError, RuntimeError, OSError) as exc:
         print(f"Sync error: {exc}", file=sys.stderr)

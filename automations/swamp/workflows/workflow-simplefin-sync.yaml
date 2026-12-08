@@ -1,0 +1,24 @@
+id: 4c55c71e-d4d1-49b7-9496-67b384a4a44b
+name: simplefin-sync
+description: Sync SimpleFIN bank and card transactions into the instance ledger
+tags: {}
+# No built-in schedule: opt in locally with `swamp workflow trigger set simplefin-sync --schedule "30 7 * * *"`
+# after creating the local simplefin-sync behavior definition, so SnapTrade-only daemons do not fail daily.
+jobs:
+  - name: main
+    description: Sync the last two months of SimpleFIN transactions
+    steps:
+      - name: sync
+        description: Run the engine's SimpleFIN expense sync in the instance
+        task:
+          type: model_method
+          modelIdOrName: simplefin-sync
+          methodName: sync
+          inputs:
+            months: 2
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+    dependsOn: []
+    weight: 0
+version: 1
