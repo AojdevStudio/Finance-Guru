@@ -1,5 +1,5 @@
-import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.13";
-import { parseSyncOutput, SyncArgsSchema } from "./simplefin_sync.ts";
+import { assertEquals, assertStringIncludes, assertThrows } from "jsr:@std/assert@1.0.13";
+import { envWithBunPath, parseSyncOutput, sanitizeSyncError, SyncArgsSchema } from "./simplefin_sync.ts";
 
 Deno.test("reads the counts from the engine's summary line", () => {
   assertEquals(parseSyncOutput("Synced 42 transactions: 5 inserted, 36 updated, 1 skipped."), {
@@ -41,4 +41,40 @@ Deno.test("months outside 1 through 120, or not whole, is refused", () => {
   for (const months of [0, 121, 2.5]) {
     assertEquals(SyncArgsSchema.safeParse({ months }).success, false, `months ${months}`);
   }
+});
+
+Deno.test("envWithBunPath prepends the bun binary directory to PATH", () => {
+  assertEquals(envWithBunPath(undefined, "/usr/bin:/bin"), {});
+  assertEquals(envWithBunPath("/Users/example/.bun/bin/bun", "/usr/bin:/bin"), {
+    PATH: "/Users/example/.bun/bin:/usr/bin:/bin",
+  });
+  assertEquals(envWithBunPath("/opt/homebrew/bin/bun"), {
+    PATH: "/opt/homebrew/bin",
+  });
+});
+
+Deno.test("sanitizeSyncError strips private account details while preserving error counts", () => {
+  const raw =
+    "python -m src.integrations.simplefin.sync_expenses_db failed (exit 1): \n" +
+    "Sync error: SimpleFIN reported 2 partial account error(s); sync aborted: Connection failed for ACT-99999-SECRET (Bank Example 1234)";
+  const cleaned = sanitizeSyncError(raw);
+  assertStringIncludes(cleaned, "2 partial account error(s)");
+  assertEquals(cleaned.includes("ACT-99999-SECRET"), false);
+  assertEquals(cleaned.includes("Bank Example"), false);
+});
+
+Deno.test("sanitizeSyncError classifies timeouts, missing bun, and generic failures without leaking stderr", () => {
+  assertStringIncludes(
+    sanitizeSyncError("python -m src.integrations.simplefin.sync_expenses_db failed (exit 1): \nSync error: SimpleFIN dump timed out after 900 seconds"),
+    "timed out",
+  );
+  assertStringIncludes(
+    sanitizeSyncError("python -m src.integrations.simplefin.sync_expenses_db failed (exit 1): \nSync error: SimpleFIN dump could not start: [Errno 2] No such file or directory: 'bun'"),
+    "bunPath",
+  );
+  const generic = sanitizeSyncError(
+    "python -m src.integrations.simplefin.sync_expenses_db failed (exit 1): \nSync error: secret-account-payload",
+  );
+  assertStringIncludes(generic, "exit 1");
+  assertEquals(generic.includes("secret-account-payload"), false);
 });

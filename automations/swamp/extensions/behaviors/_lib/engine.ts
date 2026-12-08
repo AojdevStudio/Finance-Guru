@@ -35,14 +35,19 @@ export function instanceDir(ctx: EngineCtx): string {
 const text = (b: Uint8Array) => new TextDecoder().decode(b).trim();
 
 /** Run an engine module in the instance, the way an owner runs it from there. */
-export async function runEngine(ctx: EngineCtx, module: string, extraArgs: string[] = []): Promise<string> {
+export async function runEngine(
+  ctx: EngineCtx,
+  module: string,
+  extraArgs: string[] = [],
+  extraEnv: Record<string, string> = {},
+): Promise<string> {
   const dir = instanceDir(ctx);
   const args = ["run", "--project", resolve(ctx.repoDir, "../.."), "python", "-m", module, ...extraArgs];
   const out = await new Deno.Command(ctx.globalArgs.uvPath, {
     args,
     cwd: dir,
     // The engine prefers FIN_GURU_DATA_ROOT over its working directory, so pin it.
-    env: { FIN_GURU_DATA_ROOT: dir },
+    env: { ...extraEnv, FIN_GURU_DATA_ROOT: dir },
     stdout: "piped",
     stderr: "piped",
   }).output();

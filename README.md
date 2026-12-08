@@ -272,7 +272,7 @@ The workflow's `refresh` step uses the `fidelity-margin-rate` definition, so cre
 
 **The SimpleFIN sync.** The `simplefin-sync` workflow keeps your bank and card transactions current. Its one step, `sync`, runs the engine's `src.integrations.simplefin.sync_expenses_db --months 2` in your instance, which writes [SimpleFIN](https://www.simplefin.org/) activity to the `bank_transactions` table in `family_office.db`. It runs every day at 7:30 in the machine's local time zone. It is a separate workflow, so a bank connector failure never fails the SnapTrade checks above.
 
-When SimpleFIN reports an error for any account, the engine stops before it writes and the run fails. A green run records how many transactions SimpleFIN returned and how many were inserted, updated, or skipped. The sync needs `SIMPLEFIN_ACCESS_URL` in the instance `.env`, and it starts `bun` by name, so `bun` must be on the `PATH` the service sees.
+When SimpleFIN reports an error for any account, the engine stops before it writes and the run fails with a sanitized error (run `sync_expenses_db` in the instance to inspect account details). A green run records how many transactions SimpleFIN returned and how many were inserted, updated, or skipped. The sync reads `SIMPLEFIN_ACCESS_URL` from the instance `.env` (or `apps/simplefin-sync/.env` when left unset in the instance), and `bunPath` passes your [Bun](https://bun.sh/) binary directory to `PATH` when the service has a minimal environment.
 
 Create its behavior definition, then run it and read the newest counts:
 
@@ -280,13 +280,14 @@ Create its behavior definition, then run it and read the newest counts:
 cd automations/swamp
 swamp behavior create @aojdevstudio/simplefin-sync simplefin-sync \
   --global-arg instanceDir=/path/to/your/instance \
-  --global-arg uvPath="$(command -v uv)"
+  --global-arg uvPath="$(command -v uv)" \
+  --global-arg bunPath="$(command -v bun)"
 swamp workflow validate simplefin-sync
 swamp workflow run simplefin-sync --json
 swamp data query 'behavior("simplefin-sync") && name == "expenses"' --select content --json
 ```
 
-To request a different window, run `swamp behavior run simplefin-sync sync --input months=12`. It accepts 1 through 120 months.
+To request a different window, run `swamp behavior run simplefin-sync sync --input months=12`. It accepts 1 through 120 months. If you do not use SimpleFIN, pause its schedule with `swamp workflow schedule pause simplefin-sync`.
 
 ## If you are an agent
 
