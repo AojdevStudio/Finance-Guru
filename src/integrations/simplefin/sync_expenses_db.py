@@ -218,11 +218,7 @@ def normalize_transaction(
     Raises:
         SimpleFinSyncError: If the transaction amount is missing or not finite.
     """
-    posted = txn.get("posted")
-    try:
-        posted_ts = int(posted) if posted is not None else None
-    except (TypeError, ValueError):
-        posted_ts = None
+    posted_ts = None if _is_pending(txn) else int(txn["posted"])
     raw_amount = _to_float(txn.get("amount"))
     direction = resolve_direction(_category_text(txn), raw_amount)
     amount = _signed_amount(raw_amount, direction)
@@ -358,8 +354,9 @@ def sync(
                     "An overridden transaction ID belongs to multiple accounts"
                 )
             inserted = sum((row[0], row[3]) not in existing_keys for row in rows)
-            updated = len(rows) - inserted
+            changes_before = conn.total_changes
             conn.executemany(_UPSERT, rows)
+            updated = conn.total_changes - changes_before - inserted
     finally:
         conn.close()
 
