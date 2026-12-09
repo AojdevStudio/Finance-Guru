@@ -353,9 +353,12 @@ def sync(
                 raise CategoryOverridesError(
                     "An overridden transaction ID belongs to multiple accounts"
                 )
-            inserted = sum((row[0], row[3]) not in existing_keys for row in rows)
             changes_before = conn.total_changes
             conn.executemany(_UPSERT, rows)
+            (row_count,) = conn.execute(
+                "SELECT COUNT(*) FROM bank_transactions"
+            ).fetchone()
+            inserted = row_count - len(existing_keys)
             updated = conn.total_changes - changes_before - inserted
     finally:
         conn.close()
@@ -367,6 +370,7 @@ def sync(
         "transactions_seen": transactions_seen,
         "inserted": inserted,
         "updated": updated,
+        "kept_posted": len(rows) - inserted - updated,
         "skipped_missing_id": skipped_missing_id,
         "partial_errors": partial_errors,
         "by_category": by_category,
@@ -446,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Synced {summary['transactions_seen']} transactions: "
         f"{summary['inserted']} inserted, {summary['updated']} updated, "
+        f"{summary['kept_posted']} kept posted over a pending copy, "
         f"{summary['skipped_missing_id']} skipped."
     )
     partial = int(summary.get("partial_errors", 0))

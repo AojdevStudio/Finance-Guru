@@ -275,7 +275,9 @@ def test_posted_transaction_survives_overlapping_pending_sync(
         for snapshot in snapshots
     ]
 
-    assert results[1]["updated"] == (1 if pending_commits_last else 2)
+    assert (results[1]["updated"], results[1]["kept_posted"]) == (
+        (1, 1) if pending_commits_last else (2, 0)
+    )
     with sqlite3.connect(tmp_path / "t.db") as conn:
         row = conn.execute(
             "SELECT date, posted_ts, amount FROM bank_transactions "
