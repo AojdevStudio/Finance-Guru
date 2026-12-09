@@ -23,7 +23,7 @@ uv run python -m src.integrations.refresh_all --months 3
 Completion criterion: _both sync commands report success._ Do not gate on
 `MAX(synced_at)` advancing: both layers are idempotent and only stamp rows they
 actually write, so a run with no new activity leaves the timestamp untouched.
-Read the command output instead (`N inserted, M updated, P kept posted over a pending copy, K skipped`).
+Read the command output instead (`N inserted, M updated, K skipped`).
 
 ## ⚠️ The two feeds do not run at the same speed
 

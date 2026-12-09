@@ -450,9 +450,10 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Synced {summary['transactions_seen']} transactions: "
         f"{summary['inserted']} inserted, {summary['updated']} updated, "
-        f"{summary['kept_posted']} kept posted over a pending copy, "
         f"{summary['skipped_missing_id']} skipped."
     )
+    if summary["kept_posted"]:
+        print(f"Kept {summary['kept_posted']} posted over a pending copy.")
     partial = int(summary.get("partial_errors", 0))
     if partial:
         print(
