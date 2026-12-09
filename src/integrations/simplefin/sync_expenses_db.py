@@ -65,6 +65,8 @@ ON CONFLICT(account_id, txn_id) DO UPDATE SET
     direction=excluded.direction,
     category=excluded.category,
     synced_at=excluded.synced_at
+WHERE COALESCE(excluded.posted_ts, 0) > 0
+    OR COALESCE(bank_transactions.posted_ts, 0) <= 0
 """
 
 
@@ -216,11 +218,7 @@ def normalize_transaction(
     Raises:
         SimpleFinSyncError: If the transaction amount is missing or not finite.
     """
-    posted = txn.get("posted")
-    try:
-        posted_ts = int(posted) if posted is not None else None
-    except (TypeError, ValueError):
-        posted_ts = None
+    posted_ts = None if _is_pending(txn) else int(txn["posted"])
     raw_amount = _to_float(txn.get("amount"))
     direction = resolve_direction(_category_text(txn), raw_amount)
     amount = _signed_amount(raw_amount, direction)
@@ -355,9 +353,13 @@ def sync(
                 raise CategoryOverridesError(
                     "An overridden transaction ID belongs to multiple accounts"
                 )
-            inserted = sum((row[0], row[3]) not in existing_keys for row in rows)
-            updated = len(rows) - inserted
+            changes_before = conn.total_changes
             conn.executemany(_UPSERT, rows)
+            (row_count,) = conn.execute(
+                "SELECT COUNT(*) FROM bank_transactions"
+            ).fetchone()
+            inserted = row_count - len(existing_keys)
+            updated = conn.total_changes - changes_before - inserted
     finally:
         conn.close()
 
@@ -368,6 +370,7 @@ def sync(
         "transactions_seen": transactions_seen,
         "inserted": inserted,
         "updated": updated,
+        "kept_posted": len(rows) - inserted - updated,
         "skipped_missing_id": skipped_missing_id,
         "partial_errors": partial_errors,
         "by_category": by_category,
@@ -449,6 +452,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{summary['inserted']} inserted, {summary['updated']} updated, "
         f"{summary['skipped_missing_id']} skipped."
     )
+    if summary["kept_posted"]:
+        print(f"Kept {summary['kept_posted']} posted over a pending copy.")
     partial = int(summary.get("partial_errors", 0))
     if partial:
         print(
