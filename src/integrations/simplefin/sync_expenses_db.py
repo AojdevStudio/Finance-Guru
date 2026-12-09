@@ -65,6 +65,8 @@ ON CONFLICT(account_id, txn_id) DO UPDATE SET
     direction=excluded.direction,
     category=excluded.category,
     synced_at=excluded.synced_at
+WHERE COALESCE(excluded.posted_ts, 0) > 0
+    OR COALESCE(bank_transactions.posted_ts, 0) <= 0
 """
 
 

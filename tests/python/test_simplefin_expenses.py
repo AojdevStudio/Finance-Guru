@@ -253,6 +253,28 @@ def test_sync_inserts_updates_and_promotes_pending_transaction(tmp_path) -> None
     assert count == 2
 
 
+@pytest.mark.parametrize("pending_commits_last", [True, False])
+def test_posted_transaction_survives_overlapping_pending_sync(
+    tmp_path, pending_commits_last
+) -> None:
+    database_url = f"sqlite:///{tmp_path}/t.db"
+    pending = deepcopy(SFIN_ACCOUNT_SET)
+    posted = deepcopy(SFIN_ACCOUNT_SET)
+    posted["accounts"][0]["transactions"][1]["posted"] = 1704153600
+    posted["accounts"][0]["transactions"][1]["amount"] = "12.99"
+    snapshots = [posted, pending] if pending_commits_last else [pending, posted]
+
+    for snapshot in snapshots:
+        sync(database_url, dump_provider=lambda months, app_dir, s=snapshot: s)
+
+    with sqlite3.connect(tmp_path / "t.db") as conn:
+        row = conn.execute(
+            "SELECT date, posted_ts, amount FROM bank_transactions "
+            "WHERE txn_id = 'TXN-pending'"
+        ).fetchone()
+    assert row == ("2024-01-02", 1704153600, 12.99)
+
+
 def test_posted_only_sync_excludes_pending_authorizations(tmp_path) -> None:
     database_url = f"sqlite:///{tmp_path}/t.db"
     first_payload = {
