@@ -24,6 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The published site names the commit it serves at /version.json, so a check after the deploy can read it.
+      # Astro copies public/ into the build as is, so no page changes.
+      - name: Name the commit this build ships
+        run: printf '{"revision":"%s"}\n' "${GITHUB_SHA:?GITHUB_SHA is unset, so this build cannot name its commit}" > docs-site/public/version.json
       - uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6
         with:
           path: "./docs-site"
