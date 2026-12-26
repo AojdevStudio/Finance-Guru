@@ -63,6 +63,24 @@ jobs:
       - name: Onboarding tests
         run: bun test tests/onboarding
 
+      - name: Gitignore protection tests
+        run: bun test tests/integration
+
+      - name: Gitignore protection script
+        run: bash tests/integration/test_gitignore_protection.sh
+
+      - name: Setup script integration test
+        run: bash tests/integration/test_setup_onboarding_integration.sh
+
+      - name: Set up Deno for the swamp behavior tests
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.8
+
+      - name: Swamp behavior tests
+        working-directory: automations/swamp
+        run: deno test --frozen --allow-read extensions/behaviors/
+
       - name: Ruff lint
         run: uv run ruff check .
 
